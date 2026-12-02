@@ -1,0 +1,15 @@
+{
+  "swarmMonitor.package.description": "Dashboard grafica per gli swarm attivi di Antigravity: agenti, avanzamento, cosa stanno facendo, cronologia e messaggi della board.",
+  "swarmMonitor.view.dashboard": "Dashboard",
+  "swarmMonitor.viewsWelcome.contents": "Nessuna dashboard caricata.",
+  "swarmMonitor.command.openPanel": "Apri Dashboard (editor)",
+  "swarmMonitor.command.refresh": "Aggiorna",
+  "swarmMonitor.command.openBoard": "Apri board dello swarm...",
+  "swarmMonitor.command.doctor": "Doctor (report diagnostico)",
+  "swarmMonitor.config.pollInterval": "Intervallo di aggiornamento in millisecondi (minimo 1500).",
+  "swarmMonitor.config.showIdleSwarms": "Mostra anche gli swarm inattivi / conclusi.",
+  "swarmMonitor.config.maxHistoryItems": "Numero massimo di eventi mostrati nel tab Cronologia.",
+  "swarmMonitor.config.notifyOn": "Stati swarm su cui inviare una notifica (error, stalled, done). Array vuoto = nessuna notifica.",
+  "swarmMonitor.config.geminiHome": "Percorso opzionale della home directory di Antigravity (es. C:\\Users\\me\\.gemini). Vuoto = rilevamento automatico.",
+  "swarmMonitor.config.openConversationCommands": "Command ID (in ordine di priorità) per aprire una conversazione Antigravity. Vuoto = rilevamento automatico (candidati limitati)."
+}

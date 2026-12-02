@@ -1,0 +1,143 @@
+{
+  "name": "antigravity-swarm-monitor",
+  "displayName": "Antigravity Swarm Monitor",
+  "description": "%swarmMonitor.package.description%",
+  "version": "0.1.3",
+  "publisher": "FabioGiannotti",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Machine Learning"
+  ],
+  "keywords": [
+    "antigravity",
+    "swarm",
+    "agents",
+    "dashboard",
+    "agy"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "swarmMonitor",
+          "title": "Swarm Monitor",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "swarmMonitor": [
+        {
+          "type": "webview",
+          "id": "swarmMonitor.dashboard",
+          "name": "%swarmMonitor.view.dashboard%",
+          "contextualTitle": "Swarm Monitor"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "swarmMonitor.dashboard",
+        "contents": "%swarmMonitor.viewsWelcome.contents%"
+      }
+    ],
+    "commands": [
+      {
+        "command": "swarmMonitor.openPanel",
+        "title": "%swarmMonitor.command.openPanel%",
+        "category": "Swarm Monitor",
+        "icon": "$(dashboard)"
+      },
+      {
+        "command": "swarmMonitor.refresh",
+        "title": "%swarmMonitor.command.refresh%",
+        "category": "Swarm Monitor",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "swarmMonitor.openBoard",
+        "title": "%swarmMonitor.command.openBoard%",
+        "category": "Swarm Monitor"
+      },
+      {
+        "command": "swarmMonitor.doctor",
+        "title": "%swarmMonitor.command.doctor%",
+        "category": "Swarm Monitor",
+        "icon": "$(pulse)"
+      }
+    ],
+    "configuration": {
+      "title": "Swarm Monitor",
+      "properties": {
+        "swarmMonitor.pollInterval": {
+          "type": "number",
+          "default": 3000,
+          "description": "%swarmMonitor.config.pollInterval%"
+        },
+        "swarmMonitor.showIdleSwarms": {
+          "type": "boolean",
+          "default": true,
+          "description": "%swarmMonitor.config.showIdleSwarms%"
+        },
+        "swarmMonitor.maxHistoryItems": {
+          "type": "number",
+          "default": 200,
+          "description": "%swarmMonitor.config.maxHistoryItems%"
+        },
+        "swarmMonitor.notifyOn": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "error",
+              "stalled",
+              "done"
+            ]
+          },
+          "default": [
+            "error",
+            "stalled"
+          ],
+          "description": "%swarmMonitor.config.notifyOn%"
+        },
+        "swarmMonitor.geminiHome": {
+          "type": "string",
+          "default": "",
+          "description": "%swarmMonitor.config.geminiHome%"
+        },
+        "swarmMonitor.openConversationCommands": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "%swarmMonitor.config.openConversationCommands%"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.webview.json",
+    "test": "tsc -p tsconfig.test.json && node --test out-test/test/",
+    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository",
+    "install:antigravity": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.10",
+    "@types/vscode": "~1.85.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.23.0",
+    "typescript": "^5.5.4"
+  }
+}

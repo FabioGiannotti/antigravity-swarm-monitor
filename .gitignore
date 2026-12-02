@@ -1,0 +1,14 @@
+node_modules/
+out/
+out-test/
+dist/
+scratch/
+*.vsix
+.vscode/
+scripts/*
+!scripts/install.ps1
+.vscode-test/
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db

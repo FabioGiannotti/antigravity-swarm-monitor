@@ -1,0 +1,15 @@
+{
+  "swarmMonitor.package.description": "Dashboard for active Antigravity swarms: agents, progress, what they are doing, history and board messages.",
+  "swarmMonitor.view.dashboard": "Dashboard",
+  "swarmMonitor.viewsWelcome.contents": "No dashboard loaded. Start a swarm in Antigravity and it will appear here.",
+  "swarmMonitor.command.openPanel": "Open Dashboard (editor)",
+  "swarmMonitor.command.refresh": "Refresh",
+  "swarmMonitor.command.openBoard": "Open swarm board...",
+  "swarmMonitor.command.doctor": "Doctor (diagnostics report)",
+  "swarmMonitor.config.pollInterval": "Polling interval in milliseconds (minimum 1500).",
+  "swarmMonitor.config.showIdleSwarms": "Also show inactive / finished swarms.",
+  "swarmMonitor.config.maxHistoryItems": "Maximum number of events shown in the History tab.",
+  "swarmMonitor.config.notifyOn": "Swarm statuses that trigger a notification (error, stalled, done). Empty array = no notifications.",
+  "swarmMonitor.config.geminiHome": "Optional path to the Antigravity home directory (for example C:\\Users\\me\\.gemini). Empty = auto-detect.",
+  "swarmMonitor.config.openConversationCommands": "Command IDs (in priority order) used to open an Antigravity conversation. Empty = auto-detect (limited candidates)."
+}
