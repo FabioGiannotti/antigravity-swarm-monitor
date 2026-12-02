@@ -1,0 +1,107 @@
+# Antigravity Swarm Monitor
+
+GUI extension for **Antigravity** and the `agy` CLI to visualize, monitor and manage **agent swarms** in real time (Antigravity's native multi-agent architecture).
+
+---
+
+## Main features
+
+1. **Dashboard of active and past swarms**
+   - Automatic detection of swarm directories from `~/.gemini/<product>/brain/<conversationId>/.system_generated/swarm/`.
+   - Continuous monitoring of swarm status: `active`, `waiting`, `blocked`, `completed`, `error`.
+   - Instant dropdown selector to switch between swarms.
+
+2. **Agent management**
+   - Card view for every member (Coordinator, Workers, etc.).
+   - Real-time state of each agent with colored badges: `working` (pulsing blue), `waiting` (gray), `completed` (green), `blocked` (orange), `error` (red, with cause/quota), `terminated/stopped`.
+   - Expandable details per agent: assigned model, task, run time, tokens consumed (input, output, cache), dedicated git branch, workspace path, latest steps executed.
+   - Action buttons per agent: **Open conversation**, **Open workspace**, **Stop agent**.
+
+3. **What they are doing & Progress**
+   - Dynamic progress bar with percentage and counts of `done`, `doing`, `waiting` and `blocked` tasks.
+   - Real-time, granular activity of each agent (shell command, file read/edit, waiting on the board, reasoning).
+   - Task list with goals extracted from the swarm's official briefs.
+
+4. **Activity feed & Swarm board**
+   - Unified chronological list of recent events: brief messages, `[done]` reports, model outputs, tools used and errors.
+   - One-click copy of the native Antigravity board link (`sidecar://swarm/swarm_board/...`).
+
+5. **Global history of Conversations / Trajectories**
+   - Filterable list of the conversations/workers registered by the language server and on disk.
+   - Instant search filter by title, agent or branch.
+
+6. **Language Server model quotas**
+   - Remaining quota of the Gemini/Claude models configured in Antigravity, with graduated bars.
+
+7. **Realtime updates (push + adaptive polling)**
+   - A targeted `fs.watch` on every swarm's `board.jsonl`/`members.json`/`steps/`/`logs/` (plus the daemon hub files) triggers an instant re-render (~250 ms debounce). Periodic polling remains only as a safety heartbeat and for language-server sync.
+
+8. **Live steps & output per agent**
+   - Every agent card has a **Live steps & output** drawer: last 40 steps with status (running / done / error), terminal preview for `CORTEX_STEP_TYPE_RUN_COMMAND` (command, stdout/stderr, exit code), visual diff for `CORTEX_STEP_TYPE_CODE_ACTION` (unified diff or old/new content), and the full collapsible thinking block for reasoning models. The drawer auto-refreshes while open (5 s throttle).
+
+9. **Swarm topology view**
+   - New **Topology** tab: a lightweight interactive SVG (no external libraries) with the coordinator and workers as state-colored nodes (pulsing ring while working), directed arrows aggregated from the recent board messages (briefs blue, results green, replies gray, with `×n` counts) and ghost nodes for off-roster participants (e.g. user posts). Clicking a node opens the agent details.
+
+10. **Direct board interaction**
+    - A **Post to board** box in the swarm header (with `@mention` autocomplete over the roster) and a **Nudge** button per idle agent. Messages are appended atomically to `board.jsonl`, respecting the `seq` sequence and the native ISO timestamp format.
+
+11. **Proactive loop & deadlock detection**
+    - The host detects (a) an agent repeating the same failing shell command 3+ times in a row and (b) 2+ workers waiting on the board while the coordinator is idle with no task in progress. Alerts appear as a banner with quick actions (**Stop agent** / **Nudge coordinator**) and fire a one-shot warning notification.
+
+12. **Doctor diagnostics**
+    - `Swarm Monitor: Doctor` command: full report in the Output Channel — environment (Node, `node:sqlite`), resolved Antigravity home/products/brain dirs, daemon hubs (pid alive, ports, CSRF token), language-server reachability, token candidates and the last 10 LS errors, swarm dirs on disk, watcher stats.
+
+---
+
+## Architecture and integration with Antigravity
+
+The extension uses no stubs or mocks: it connects directly to the two official layers of Antigravity:
+
+- **Daemon Hub Discovery**: reads the `~/.gemini/antigravity/daemon/hub_<port>.json` files to get the active HTTP/HTTPS ports, the Language Server PID and the CSRF token used to authenticate calls.
+- **Language Server JSON/RPC over HTTP/2**: talks to the Connect/gRPC service `exa.language_server_pb.LanguageServerService` on the local HTTPS port (methods: `GetAllCascadeTrajectories`, `GetCascadeTrajectorySteps`, `CancelCascadeInvocation`, `GetAvailableModels`, etc.).
+- **On-disk Swarm Store**: reads, as a fallback and in combination with the Language Server, the `members.json`, `board.jsonl`, `swarm.json` files and the `steps` directory generated by the native swarm plugin.
+
+---
+
+## Installation in Antigravity
+
+The extension can be installed directly into the Antigravity IDE extensions folder:
+
+```powershell
+# Run the automatic installation script
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1
+```
+
+The script builds the extension and copies it to:
+`%USERPROFILE%\.antigravity-ide\extensions\<publisher>.antigravity-swarm-monitor-<version>-universal\`
+
+The folder name is generated as `<publisher>.<name>-<version>`: `<publisher>` is the `publisher` field in `package.json` (currently `FabioGiannotti`). To rename it (e.g. make it generic), edit that field and reinstall.
+
+At startup or after restarting Antigravity you will find:
+- The **Swarm Monitor** icon in the left activity bar.
+- The **Dashboard** view with continuous updates and language server connection status.
+- The bottom-left status bar item: `$(pulse) N swarms · M active`.
+- The `Swarm Monitor: Open Dashboard (editor)` command for the full-screen dashboard.
+
+---
+
+## Available commands
+
+| Command | Description |
+|---|---|
+| `Swarm Monitor: Open Dashboard (editor)` | Opens the main dashboard as an editor panel |
+| `Swarm Monitor: Refresh` | Forces an immediate refresh of all data |
+| `Swarm Monitor: Open swarm board...` | Copies the native Antigravity board link to the clipboard |
+| `Swarm Monitor: Doctor (diagnostics report)` | Writes a full diagnostics report to the Output Channel |
+
+---
+
+## Configuration
+
+In `Settings` → `Swarm Monitor`:
+- `swarmMonitor.pollInterval`: polling interval in milliseconds (default: `3000`). While the data stays unchanged the interval doubles automatically, up to 30s.
+- `swarmMonitor.showIdleSwarms`: also show inactive or finished swarms (default: `true`).
+- `swarmMonitor.maxHistoryItems`: maximum number of items kept in the history tab (default: `200`).
+- `swarmMonitor.notifyOn`: swarm statuses that trigger a notification, among `error`, `stalled`, `done` (default: `["error", "stalled"]`; empty array = no notifications).
+- `swarmMonitor.geminiHome`: explicit path to the Antigravity home directory (default: empty = auto-detection of `~/.gemini`).
+- `swarmMonitor.openConversationCommands`: list of command IDs tried (in order) to open an Antigravity conversation (default: empty = auto-detection, limited candidates).

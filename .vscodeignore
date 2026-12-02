@@ -1,0 +1,15 @@
+.vscode/**
+.github/**
+.gitignore
+scratch/**
+scripts/**
+src/**
+test/**
+out-test/**
+dist/**
+node_modules/**
+*.vsix
+*.log
+*.tsbuildinfo
+esbuild.js
+tsconfig*.json
