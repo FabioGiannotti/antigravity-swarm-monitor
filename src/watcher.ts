@@ -47,30 +47,30 @@ export class SwarmWatcher {
    */
   sync(targets: WatchTarget[]): void {
     if (this.disposed) return;
-    const wanted = new Set<string>();
-    for (const t of targets) {
-      const key = path.resolve(t.dir);
-      wanted.add(key);
+    const resolved = targets.map((t) => ({ key: path.resolve(t.dir), label: t.label }));
+    const wanted = new Set(resolved.map((r) => r.key));
+    // Libera prima gli slot dei target usciti, così eventuali nuovi target entro maxTargets entrano subito.
+    for (const key of [...this.watchers.keys()]) {
+      if (!wanted.has(key)) this.drop(key);
+    }
+    for (const { key, label } of resolved) {
       if (!this.watchers.has(key)) {
         if (this.watchers.size >= this.maxTargets) continue;
         try {
           const w = fs.watch(key, (eventType, filename) => {
             // rename di file sostituiti (members.json riscritto) → comunque rilevante.
-            this.noteEvent(t.label);
+            this.noteEvent(label);
             this.schedule(eventType || 'change', String(filename || ''));
           });
           w.on('error', (err) => {
-            this.pushError(`${t.label}: ${err.message}`);
+            this.pushError(`${label}: ${err.message}`);
             this.drop(key);
           });
           this.watchers.set(key, w);
         } catch (err: any) {
-          this.pushError(`${t.label}: ${err?.message || err}`);
+          this.pushError(`${label}: ${err?.message || err}`);
         }
       }
-    }
-    for (const key of [...this.watchers.keys()]) {
-      if (!wanted.has(key)) this.drop(key);
     }
   }
 

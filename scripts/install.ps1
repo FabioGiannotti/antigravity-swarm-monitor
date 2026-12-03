@@ -14,7 +14,7 @@ node esbuild.js --minify
 
 $vsix = Join-Path $workspace "$name-$version.vsix"
 Write-Host "==> Confezionamento pacchetto VSIX..." -ForegroundColor Cyan
-npx --yes @vscode/vsce package --no-dependencies --allow-missing-repository --out $vsix
+npx --yes @vscode/vsce package --no-dependencies --out $vsix
 
 $ideCli = "$env:LOCALAPPDATA\Programs\Antigravity IDE\bin\antigravity-ide.cmd"
 

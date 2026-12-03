@@ -32,6 +32,7 @@ export interface MemberView {
   branch?: string;
   taskTitle?: string;
   taskStatus?: TaskStatus;
+  briefText?: string;
   startedAt?: string;
   elapsedMs?: number;
   trajectoryStatus?: string;
@@ -214,4 +215,10 @@ export type WebviewMessage =
   | { type: 'setFilter'; filter: string }
   | { type: 'loadSteps'; swarmId: string; conversationId: string; member: string }
   | { type: 'postToBoard'; swarmId: string; text: string; target?: string }
-  | { type: 'nudgeAgent'; swarmId: string; conversationId: string; agentName: string };
+  | { type: 'nudgeAgent'; swarmId: string; conversationId: string; agentName: string }
+  | { type: 'exportReport'; swarmId: string }
+  | { type: 'stopActiveWorkers'; swarmId: string; conversationIds: string[]; agentNames: string[] }
+  | { type: 'cleanupTerminatedWorkers'; swarmId: string; conversationIds: string[] }
+  | { type: 'cleanupTerminatedGlobal' }
+  | { type: 'viewWorkerDiff'; swarmId: string; agentName: string; branch?: string; baseBranch?: string; workspace?: string }
+  | { type: 'openFile'; path: string; workspace?: string; line?: number };

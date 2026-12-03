@@ -1,13 +1,18 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { terminatedHistoryConversations } from './batchActions';
 import { SwarmCollector } from './dataCollector';
 import { runDoctor } from './doctor';
 import { HubInfo, listProductDirs, setGeminiHome } from './discovery';
+import { normalizeWorkspacePath, readGitFileAtRef, resolveBranchDiffPlan, resolveStepFilePath } from './gitDiff';
 import { resolveLang, WEBVIEW_STRINGS } from './i18n';
 import { cancelCascadeInvocation, deleteCascadeTrajectory } from './lsClient';
-import { Snapshot, WebviewMessage } from './model';
+import { Snapshot, StepDetail, WebviewMessage } from './model';
+import { defaultReportFilename, formatSwarmReportJson, formatSwarmReportMarkdown } from './report';
+import { getSqliteStatus } from './sqliteBridge';
 import {
   appendBoardMessage,
   BoardPostResult,
@@ -35,19 +40,29 @@ export function activate(context: vscode.ExtensionContext) {
   const collector = new SwarmCollector();
 
   // node:sqlite esiste solo sui runtime recenti (>= 22.5, senza flag da 23.4):
-  // senza di esso "apri conversazione" e i token sidecar degradano in silenzio.
-  let sqliteAvailable = true;
-  try {
-    require('node:sqlite');
-  } catch {
-    sqliteAvailable = false;
-  }
-  if (!sqliteAvailable) {
-    output.appendLine('[warn] node:sqlite unavailable (needs Node >= 22.5): "open conversation" and sidecar token fallback are degraded.');
+  // usa fallback CLI (sqlite3 / python sqlite3) se assente; avvisa solo se nessun backend è disponibile.
+  const sqliteStatus = getSqliteStatus();
+  if (!sqliteStatus.available) {
+    output.appendLine('[warn] No SQLite backend available (node:sqlite, sqlite3 CLI, python sqlite3): "open conversation" and sidecar token fallback are degraded.');
     vscode.window.showWarningMessage(
-      vscode.l10n.t('Swarm Monitor: node:sqlite is unavailable in this runtime; opening conversations and sidecar tokens are degraded.'),
+      vscode.l10n.t('Swarm Monitor: no SQLite backend available (node:sqlite, sqlite3, or python); opening conversations and sidecar tokens are degraded.'),
     );
+  } else if (sqliteStatus.backend !== 'node:sqlite') {
+    output.appendLine(`[info] node:sqlite unavailable; using ${sqliteStatus.backend} fallback for SQLite access.`);
   }
+
+  context.subscriptions.push(
+    vscode.workspace.registerTextDocumentContentProvider('swarm-git', {
+      provideTextDocumentContent(uri) {
+        const params = new URLSearchParams(uri.query);
+        const repo = params.get('repo') || '';
+        const ref = params.get('ref') || '';
+        const rel = params.get('path') || uri.path.replace(/^\/+/, '');
+        if (!repo || !ref || !rel) return '';
+        return readGitFileAtRef(repo, ref, rel);
+      },
+    }),
+  );
 
   const webviewUris = (webview: vscode.Webview) => {
     const root = vscode.Uri.joinPath(context.extensionUri, 'out', 'webview');
@@ -296,6 +311,44 @@ export function activate(context: vscode.ExtensionContext) {
     return last;
   };
 
+  const purgeConversations = async (uniqueIds: string[], logTag: string): Promise<void> => {
+    const hub = await collector.ensureHub();
+    for (const id of uniqueIds) {
+      if (hub) {
+        try {
+          await cancelCascadeInvocation(hub as HubInfo, id);
+        } catch {
+          /* ignore if already stopped */
+        }
+        await deleteCascadeTrajectory(hub as HubInfo, id);
+      }
+      const res = await deleteConversationFromDisk(id);
+      if (res.errors.length) {
+        output.appendLine(`[${logTag}] ${id}: ${res.errors.join('; ')}`);
+      }
+    }
+  };
+
+  const stopConversations = async (swarmId: string, ids: string[], names?: string[]): Promise<void> => {
+    if (swarmId) {
+      for (const sdir of await findSwarmDirsForId(swarmId)) {
+        for (let i = 0; i < ids.length; i++) {
+          await markMemberKilledOnDisk(sdir, ids[i], names?.[i]);
+        }
+      }
+    }
+    const hub = await collector.ensureHub();
+    for (const id of ids) {
+      if (hub) {
+        try {
+          await cancelCascadeInvocation(hub as HubInfo, id);
+        } catch (err: any) {
+          output.appendLine(`[cancel LS] ${id}: ${err?.message || err}`);
+        }
+      }
+    }
+  };
+
   const handleMessage = async (msg: WebviewMessage) => {
     try {
       switch (msg.type) {
@@ -345,29 +398,29 @@ export function activate(context: vscode.ExtensionContext) {
           );
           if (confirm !== stopLabel) return;
 
-          if (msg.swarmId) {
-            for (const sdir of await findSwarmDirsForId(msg.swarmId)) {
-              for (const id of ids) {
-                await markMemberKilledOnDisk(sdir, id, msg.type === 'cancelAgent' ? msg.agentName : undefined);
-              }
-            }
-          }
-
-          const hub = await collector.ensureHub();
-          for (const id of ids) {
-            if (hub) {
-              try {
-                await cancelCascadeInvocation(hub as HubInfo, id);
-              } catch (err: any) {
-                output.appendLine(`[cancel LS] ${id}: ${err?.message || err}`);
-              }
-            }
-          }
+          await stopConversations(msg.swarmId, ids, msg.type === 'cancelAgent' && msg.agentName ? [msg.agentName] : undefined);
 
           collector.clearCaches();
           vscode.window.showInformationMessage(
             ids.length === 1 ? vscode.l10n.t('Agent stopped successfully.') : vscode.l10n.t('Agents stopped successfully.'),
           );
+          await render(true);
+          break;
+        }
+        case 'stopActiveWorkers': {
+          const ids = msg.conversationIds.filter(Boolean);
+          if (!ids.length) return;
+          const stopLabel = vscode.l10n.t('Stop workers');
+          const confirm = await vscode.window.showWarningMessage(
+            vscode.l10n.t('Stop {0} active worker(s) in this swarm? The coordinator will stay active.', ids.length),
+            { modal: true },
+            stopLabel,
+          );
+          if (confirm !== stopLabel) return;
+
+          await stopConversations(msg.swarmId, ids, msg.agentNames);
+          collector.clearCaches();
+          vscode.window.showInformationMessage(vscode.l10n.t('{0} active worker(s) stopped.', ids.length));
           await render(true);
           break;
         }
@@ -574,6 +627,148 @@ export function activate(context: vscode.ExtensionContext) {
           sendToast(res.ok ? 'info' : 'error', toastMsg);
           break;
         }
+        case 'cleanupTerminatedWorkers': {
+          const uniqueIds = Array.from(new Set(msg.conversationIds.filter(Boolean)));
+          if (!uniqueIds.length) return;
+          const cleanLabel = vscode.l10n.t('Clean up');
+          const confirm = await vscode.window.showWarningMessage(
+            vscode.l10n.t(
+              'Permanently delete {0} terminated worker conversation(s) from disk and database? This action is irreversible.',
+              uniqueIds.length,
+            ),
+            { modal: true },
+            cleanLabel,
+          );
+          if (confirm !== cleanLabel) return;
+
+          await purgeConversations(uniqueIds, 'cleanupTerminatedWorkers');
+          collector.clearCaches();
+          vscode.window.showInformationMessage(
+            vscode.l10n.t('Cleaned up {0} terminated worker conversation(s).', uniqueIds.length),
+          );
+          await render(true);
+          break;
+        }
+        case 'cleanupTerminatedGlobal': {
+          const snapshot = lastSnapshot || (await collector.snapshot(readConfig()));
+          const terminated = terminatedHistoryConversations(snapshot.history);
+          const uniqueIds = Array.from(new Set(terminated.map((h) => h.conversationId).filter(Boolean)));
+          if (!uniqueIds.length) {
+            vscode.window.showInformationMessage(vscode.l10n.t('No terminated swarm conversations found to clean up.'));
+            return;
+          }
+          const cleanLabel = vscode.l10n.t('Clean up terminated');
+          const confirm = await vscode.window.showWarningMessage(
+            vscode.l10n.t(
+              'Permanently delete {0} terminated swarm conversation(s) from disk and database? Active conversations are NOT touched.',
+              uniqueIds.length,
+            ),
+            { modal: true },
+            cleanLabel,
+          );
+          if (confirm !== cleanLabel) return;
+
+          await purgeConversations(uniqueIds, 'cleanupTerminatedGlobal');
+          collector.clearCaches();
+          vscode.window.showInformationMessage(
+            vscode.l10n.t('Cleaned up {0} terminated swarm conversation(s).', uniqueIds.length),
+          );
+          await render(true);
+          break;
+        }
+        case 'exportReport':
+          await exportSwarmReport(msg.swarmId);
+          break;
+        case 'viewWorkerDiff': {
+          const repoDir = normalizeWorkspacePath(msg.workspace) || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '';
+          if (!repoDir) {
+            sendToast('warn', vscode.l10n.t('No workspace directory found for {0}.', msg.agentName));
+            return;
+          }
+          try {
+            const plan = await resolveBranchDiffPlan(repoDir, {
+              workerBranch: msg.branch,
+              baseBranch: msg.baseBranch,
+            });
+            if (!plan.files.length) {
+              vscode.window.showInformationMessage(
+                vscode.l10n.t('No Git differences found between {0} and {1}.', plan.baseLabel, plan.workerLabel),
+              );
+              return;
+            }
+            const openFileDiff = async (f: (typeof plan.files)[number]) => {
+              const posix = f.path.replace(/\\/g, '/');
+              const leftUri = vscode.Uri.from({
+                scheme: 'swarm-git',
+                path: `/${posix}`,
+                query: new URLSearchParams({
+                  repo: plan.repoRoot,
+                  ref: plan.basePoint,
+                  path: f.oldPath || f.path,
+                }).toString(),
+              });
+              const diskPath = path.join(plan.repoRoot, f.path);
+              const rightUri =
+                plan.compareWorkingTree && f.status !== 'D' && fs.existsSync(diskPath)
+                  ? vscode.Uri.file(diskPath)
+                  : vscode.Uri.from({
+                      scheme: 'swarm-git',
+                      path: `/${posix}`,
+                      query: new URLSearchParams({
+                        repo: plan.repoRoot,
+                        ref: plan.workerRef,
+                        path: f.path,
+                      }).toString(),
+                    });
+              const title = `${f.path} (${plan.baseLabel} ↔ ${plan.workerLabel})`;
+              await vscode.commands.executeCommand('vscode.diff', leftUri, rightUri, title);
+            };
+
+            if (plan.files.length === 1) {
+              await openFileDiff(plan.files[0]);
+              return;
+            }
+            const openAllItem = {
+              label: vscode.l10n.t('$(diff) Open all ({0} files)', plan.files.length),
+              description: `${plan.baseLabel} ↔ ${plan.workerLabel}`,
+              file: null as (typeof plan.files)[number] | null,
+            };
+            const pick = await vscode.window.showQuickPick(
+              [
+                openAllItem,
+                ...plan.files.map((f) => ({
+                  label: `[${f.status}] ${f.path}`,
+                  description: f.oldPath ? `from ${f.oldPath}` : `${plan.baseLabel} ↔ ${plan.workerLabel}`,
+                  file: f,
+                })),
+              ],
+              { placeHolder: vscode.l10n.t('{0}: select file diff to open ({1} ↔ {2})', msg.agentName, plan.baseLabel, plan.workerLabel) },
+            );
+            if (!pick) return;
+            if (!pick.file) {
+              for (const f of plan.files.slice(0, 15)) {
+                await openFileDiff(f);
+              }
+            } else {
+              await openFileDiff(pick.file);
+            }
+          } catch (err: any) {
+            sendToast('error', vscode.l10n.t('Git diff failed: {0}', err?.message || String(err)));
+          }
+          break;
+        }
+        case 'openFile': {
+          const fallbackRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+          const resolved = resolveStepFilePath(msg.path, msg.workspace, fallbackRoot);
+          if (!resolved || !fs.existsSync(resolved)) {
+            sendToast('warn', vscode.l10n.t('File not found: {0}', msg.path));
+            return;
+          }
+          const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(resolved));
+          const line = msg.line && msg.line > 0 ? msg.line - 1 : 0;
+          await vscode.window.showTextDocument(doc, msg.line && msg.line > 0 ? { selection: new vscode.Range(line, 0, line, 0) } : undefined);
+          break;
+        }
         default:
           break;
       }
@@ -667,7 +862,81 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.l10n.t('Board link copied: paste it in Antigravity chat (Open the Swarm UI).'),
       );
     }),
+    vscode.commands.registerCommand('swarmMonitor.exportReport', () => exportSwarmReport()),
   );
+
+  async function exportSwarmReport(targetSwarmId?: string): Promise<void> {
+    const snapshot = lastSnapshot || (await collector.snapshot(readConfig()));
+    if (!snapshot.swarms.length) {
+      vscode.window.showInformationMessage(vscode.l10n.t('No swarms found.'));
+      return;
+    }
+    let swarm = targetSwarmId ? snapshot.swarms.find((s) => s.id === targetSwarmId) : undefined;
+    if (!swarm) {
+      if (snapshot.swarms.length === 1) {
+        swarm = snapshot.swarms[0];
+      } else {
+        const pick = await vscode.window.showQuickPick(
+          snapshot.swarms.map((s) => ({
+            label: s.title,
+            description: vscode.l10n.t('{0} · {1} agents · {2}%', s.status, s.members.length, s.progress.percent),
+            swarm: s,
+          })),
+          { placeHolder: vscode.l10n.t('Select a swarm to export') },
+        );
+        if (!pick) return;
+        swarm = pick.swarm;
+      }
+    }
+
+    const fmtPick = await vscode.window.showQuickPick(
+      [
+        { label: 'Markdown (.md)', ext: 'md' as const, description: vscode.l10n.t('Readable post-mortem summary') },
+        { label: 'JSON (.json)', ext: 'json' as const, description: vscode.l10n.t('Full structured snapshot & steps') },
+      ],
+      { placeHolder: vscode.l10n.t('Select report format') },
+    );
+    if (!fmtPick) return;
+
+    const baseDir = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || os.homedir();
+    const defaultUri = vscode.Uri.file(path.join(baseDir, defaultReportFilename(swarm, fmtPick.ext)));
+    const saveUri = await vscode.window.showSaveDialog({
+      defaultUri,
+      filters: fmtPick.ext === 'md' ? { Markdown: ['md'] } : { JSON: ['json'] },
+      saveLabel: vscode.l10n.t('Export Report'),
+    });
+    if (!saveUri) return;
+
+    const memberSteps: Record<string, StepDetail[]> = {};
+    const membersWithConv = swarm.members.filter((m) => m.conversationId);
+    const stepResults = await Promise.allSettled(
+      membersWithConv.map(async (m) => {
+        const steps = await collector.memberSteps(swarm!.id, m.conversationId!, {
+          limit: 40,
+          locale: vscode.env.language,
+        });
+        return { name: m.name, steps };
+      }),
+    );
+    for (const r of stepResults) {
+      if (r.status === 'fulfilled' && r.value.steps.length) {
+        memberSteps[r.value.name] = r.value.steps;
+      }
+    }
+
+    const opts = { generatedAt: snapshot.generatedAt, ls: snapshot.ls, memberSteps };
+    const content = fmtPick.ext === 'md' ? formatSwarmReportMarkdown(swarm, opts) : formatSwarmReportJson(swarm, opts);
+    await fs.promises.writeFile(saveUri.fsPath, content, 'utf8');
+
+    const openLabel = vscode.l10n.t('Open');
+    const chosen = await vscode.window.showInformationMessage(
+      vscode.l10n.t('Swarm report exported to {0}', path.basename(saveUri.fsPath)),
+      openLabel,
+    );
+    if (chosen === openLabel) {
+      await vscode.window.showTextDocument(saveUri);
+    }
+  }
 
   const applyGeminiHome = () => {
     setGeminiHome(vscode.workspace.getConfiguration('swarmMonitor').get<string>('geminiHome') || null);

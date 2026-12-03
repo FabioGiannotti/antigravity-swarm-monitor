@@ -5,6 +5,7 @@ import { lsCall, lsErrors, lsTokenCount } from './lsClient';
 import { SwarmCollector } from './dataCollector';
 import { SwarmWatcher } from './watcher';
 import { brainDirs, geminiRoot, ideUserDataDirs, listProductDirs, readHubs } from './discovery';
+import { getSqliteStatus } from './sqliteBridge';
 import { readMembers } from './swarmStore';
 
 export interface DoctorDeps {
@@ -20,7 +21,7 @@ const D: Record<Lang, {
   env: string; home: string; hubs: string; ls: string; store: string; watcher: string;
   ok: string; ko: string; none: string; alive: string; dead: string;
   pingOk: string; pingKo: (e: string) => string; tokens: (n: number) => string;
-  lastErrors: (n: number) => string; noErrors: string; sqliteOk: string; sqliteKo: string;
+  lastErrors: (n: number) => string; noErrors: string; sqliteOk: (backend: string) => string; sqliteKo: string;
 }> = {
   en: {
     env: 'Environment', home: 'Antigravity home', hubs: 'Daemon hubs', ls: 'Language server',
@@ -28,7 +29,8 @@ const D: Record<Lang, {
     alive: 'alive', dead: 'not running', pingOk: 'reachable (GetStatus)',
     pingKo: (e) => `unreachable: ${e}`, tokens: (n) => `${n} token candidate(s)`,
     lastErrors: (n) => `last ${n} LS errors`, noErrors: 'no LS errors recorded',
-    sqliteOk: 'available', sqliteKo: 'UNAVAILABLE (needs Node >= 22.5) — "open conversation" and sidecar tokens degraded',
+    sqliteOk: (b) => b === 'node:sqlite' ? 'available (node:sqlite)' : `available (fallback: ${b})`,
+    sqliteKo: 'UNAVAILABLE (no node:sqlite, sqlite3 CLI, or python sqlite3) — "open conversation" and sidecar tokens degraded',
   },
   it: {
     env: 'Ambiente', home: 'Home Antigravity', hubs: 'Hub del daemon', ls: 'Language server',
@@ -36,18 +38,10 @@ const D: Record<Lang, {
     alive: 'attivo', dead: 'non attivo', pingOk: 'raggiungibile (GetStatus)',
     pingKo: (e) => `non raggiungibile: ${e}`, tokens: (n) => `${n} token candidate`,
     lastErrors: (n) => `ultimi ${n} errori LS`, noErrors: 'nessun errore LS registrato',
-    sqliteOk: 'disponibile', sqliteKo: 'INDISPONIBILE (richiede Node >= 22.5) — "apri conversazione" e token sidecar degradati',
+    sqliteOk: (b) => b === 'node:sqlite' ? 'disponibile (node:sqlite)' : `disponibile (fallback: ${b})`,
+    sqliteKo: 'INDISPONIBILE (mancano node:sqlite, sqlite3 CLI e python sqlite3) — "apri conversazione" e token sidecar degradati',
   },
 };
-
-function sqliteAvailable(): boolean {
-  try {
-    require('node:sqlite');
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** Report diagnostico completo nella Output Channel (comando "Swarm Monitor: Doctor"). */
 export async function runDoctor(deps: DoctorDeps): Promise<void> {
@@ -69,7 +63,8 @@ export async function runDoctor(deps: DoctorDeps): Promise<void> {
   kv('platform', `${process.platform} (${process.arch})`);
   kv('node', process.version);
   kv('extension version', deps.extensionVersion);
-  kv('node:sqlite', sqliteAvailable() ? d.sqliteOk : d.sqliteKo);
+  const sqliteStatus = getSqliteStatus();
+  kv('sqlite', sqliteStatus.available ? d.sqliteOk(sqliteStatus.backend) : d.sqliteKo);
 
   // Home
   sec(d.home);

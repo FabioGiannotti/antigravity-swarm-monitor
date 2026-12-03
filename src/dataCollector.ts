@@ -819,7 +819,7 @@ export class SwarmCollector {
     const membersFile = await readMembers(dir);
     const messages = await readBoard(dir);
     const head = messages.length ? Math.max(...messages.map((m) => m.seq)) : 0;
-    const { tasks } = extractTasks(messages, s.unspecifiedGoal);
+    const { tasks, briefs } = extractTasks(messages, s.unspecifiedGoal);
 
     const memberNames = Object.keys(membersFile.members || {});
     const byConv = new Map<string, string>();
@@ -1046,6 +1046,10 @@ export class SwarmCollector {
     const quietWorking = members.filter((m) => m.state === 'working' && m.role !== 'coordinator' && quiet > 90 * 1000).length;
     const quickDone = quietWorking >= 2 && tasks.length > 0 && tasks.every((t) => t.status !== 'done') && quiet < 30 * 60 * 1000;
     const memberByName = new Map(members.map((m) => [m.name.toLowerCase(), m]));
+    for (const m of members) {
+      const b = briefs.get(m.name.toLowerCase());
+      if (b?.brief) m.briefText = b.brief;
+    }
     for (const t of tasks) {
       const m = memberByName.get((t.assignee || '').toLowerCase());
       if (!m) continue;

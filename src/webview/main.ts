@@ -1,4 +1,13 @@
+import {
+  activeWorkerMembers,
+  hasProblematicSwarmState,
+  terminatedHistoryConversations,
+  terminatedWorkerMembers,
+} from '../batchActions';
+import { buildRebriefDraft } from '../boardDraft';
+import { extractFirstDiffLine, filterActivity, filterSteps, type ActivityFilterKind, type StepFilterKind } from '../filters';
 import { resolveLang, WEBVIEW_STRINGS } from '../i18n';
+import { buildTimelineData, type TimelineData } from '../timeline';
 import type {
   ActivityEvent,
   HistoryItem,
@@ -23,9 +32,12 @@ const badge = document.getElementById('ls-badge') as HTMLElement;
 
 let snapshot: Snapshot | null = null;
 let selectedSwarmId: string | null = null;
-let activeTab: 'overview' | 'agents' | 'topology' | 'activity' | 'history' | 'models' = 'overview';
+let activeTab: 'overview' | 'agents' | 'topology' | 'timeline' | 'activity' | 'history' | 'models' = 'overview';
 let filterText = '';
 let boardDraft = '';
+const stepFilters = new Map<string, { kind: StepFilterKind; query: string }>();
+let activityFilterKind: ActivityFilterKind = 'all';
+let activityFilterQuery = '';
 const expanded = new Set<string>();
 const openDetails = new Set<string>();
 const stepDrawers = new Map<string, { fetchedAt: number; steps: StepDetail[] }>();
@@ -383,9 +395,42 @@ function agentCard(swarm: SwarmView, m: MemberView): HTMLElement {
   if (m.workspace) {
     actions.appendChild(btn(sObj.openWorkspace, () => post({ type: 'openWorkspace', path: m.workspace || '' })));
   }
+  if (m.role !== 'coordinator' && (m.branch || m.workspace)) {
+    actions.appendChild(
+      btn(sObj.viewDiff, () =>
+        post({
+          type: 'viewWorkerDiff',
+          swarmId: swarm.id,
+          agentName: m.name,
+          branch: m.branch,
+          baseBranch: swarm.branch,
+          workspace: m.workspace || swarm.workspace,
+        }),
+      ),
+    );
+  }
   if (m.conversationId && isAlive && m.state !== 'working') {
     actions.appendChild(
       btn(sObj.nudge, () => post({ type: 'nudgeAgent', swarmId: swarm.id, conversationId: m.conversationId || '', agentName: m.name })),
+    );
+  }
+  if (m.role !== 'coordinator' && (m.state === 'error' || m.state === 'stopped')) {
+    actions.appendChild(
+      btn(
+        sObj.retryRebrief,
+        () => {
+          boardDraft = buildRebriefDraft(swarm, m);
+          render();
+          const inp = document.getElementById('board-post-input') as HTMLInputElement | null;
+          if (inp) {
+            inp.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            inp.focus();
+            inp.setSelectionRange(inp.value.length, inp.value.length);
+          }
+          toast(sObj.rebriefDraftReady(m.name));
+        },
+        'btn-accent',
+      ),
     );
   }
   actions.appendChild(
@@ -411,9 +456,22 @@ function agentCard(swarm: SwarmView, m: MemberView): HTMLElement {
 }
 
 // ── Live Steps & Output (drawer per agente) ──────────
+function populateStepsList(list: HTMLElement, steps: StepDetail[], key: string, workspace?: string): void {
+  const sObj = S();
+  const state = stepFilters.get(key) || { kind: 'all' as StepFilterKind, query: '' };
+  const filtered = filterSteps(steps, state.kind, state.query);
+  list.innerHTML = '';
+  if (!filtered.length) {
+    list.appendChild(h('div', { class: 'faint' }, esc(sObj.noFilteredMatches)));
+    return;
+  }
+  for (const st of filtered) list.appendChild(stepRow(st, workspace));
+}
+
 function stepsDrawer(swarm: SwarmView, m: MemberView): HTMLElement {
   const sObj = S();
   const key = `${swarm.id}:${m.name}`;
+  const workspace = m.workspace || swarm.workspace;
   const cached = stepDrawers.get(key);
   const wrap = h('div', { class: 'steps-drawer' });
   if (!cached) {
@@ -424,13 +482,67 @@ function stepsDrawer(swarm: SwarmView, m: MemberView): HTMLElement {
     wrap.appendChild(h('div', { class: 'faint' }, esc(sObj.stepsEmpty)));
     return wrap;
   }
+
+  const state = stepFilters.get(key) || { kind: 'all' as StepFilterKind, query: '' };
+  const bar = h('div', { class: 'filter-bar' });
+  const chips = h('div', { class: 'filter-chips' });
+  const kinds: Array<[StepFilterKind, string]> = [
+    ['all', sObj.filterAll],
+    ['command', sObj.filterCommands],
+    ['edit', sObj.filterEdits],
+    ['error', sObj.filterErrors],
+  ];
   const list = h('div', { class: 'steps-list' });
-  for (const st of cached.steps) list.appendChild(stepRow(st));
+  const countEl = h('span', { class: 'faint filter-count' });
+  const updateCount = () => {
+    const cur = stepFilters.get(key) || { kind: 'all' as StepFilterKind, query: '' };
+    const n = filterSteps(cached.steps, cur.kind, cur.query).length;
+    countEl.textContent = `${n}/${cached.steps.length}`;
+  };
+
+  for (const [k, label] of kinds) {
+    const b = h('button', {
+      type: 'button',
+      class: `filter-chip ${state.kind === k ? 'active' : ''}`,
+    }, esc(label));
+    b.addEventListener('click', (ev: MouseEvent) => {
+      ev.stopPropagation();
+      const cur = stepFilters.get(key) || { kind: 'all' as StepFilterKind, query: '' };
+      stepFilters.set(key, { kind: k, query: cur.query });
+      for (const child of Array.from(chips.children)) child.classList.remove('active');
+      b.classList.add('active');
+      populateStepsList(list, cached.steps, key, workspace);
+      updateCount();
+    });
+    chips.appendChild(b);
+  }
+
+  const input = h('input', {
+    class: 'input filter-input-sm',
+    'data-step-filter': key,
+    placeholder: sObj.stepsFilterPlaceholder,
+    'aria-label': sObj.stepsFilterPlaceholder,
+  }) as HTMLInputElement;
+  input.value = state.query;
+  input.addEventListener('input', () => {
+    const cur = stepFilters.get(key) || { kind: 'all' as StepFilterKind, query: '' };
+    stepFilters.set(key, { kind: cur.kind, query: input.value });
+    populateStepsList(list, cached.steps, key, workspace);
+    updateCount();
+  });
+
+  bar.appendChild(chips);
+  bar.appendChild(input);
+  bar.appendChild(countEl);
+  wrap.appendChild(bar);
+
+  updateCount();
+  populateStepsList(list, cached.steps, key, workspace);
   wrap.appendChild(list);
   return wrap;
 }
 
-function stepRow(st: StepDetail): HTMLElement {
+function stepRow(st: StepDetail, workspace?: string): HTMLElement {
   const sObj = S();
   const el = h('div', { class: `step step-${st.status}` });
   const head = h('div', { class: 'step-head' });
@@ -452,7 +564,23 @@ function stepRow(st: StepDetail): HTMLElement {
   }
   if (st.diff && st.diff.length) {
     const diff = h('div', { class: 'diff' });
-    if (st.diffFile) diff.appendChild(h('div', { class: 'diff-file' }, esc(st.diffFile)));
+    if (st.diffFile) {
+      const fileBtn = h(
+        'button',
+        {
+          type: 'button',
+          class: 'diff-file diff-file-link',
+          title: sObj.openFileTitle(st.diffFile),
+        },
+        esc(st.diffFile),
+      );
+      const line = extractFirstDiffLine(st.diff);
+      fileBtn.addEventListener('click', (ev: MouseEvent) => {
+        ev.stopPropagation();
+        post({ type: 'openFile', path: st.diffFile as string, workspace, line });
+      });
+      diff.appendChild(fileBtn);
+    }
     for (const line of st.diff) {
       diff.appendChild(h('div', { class: `diff-line diff-${line.sign === ' ' ? 'ctx' : line.sign}` }, esc(`${line.sign} ${line.text}`)));
     }
@@ -495,7 +623,7 @@ function taskList(swarmId: string, tasks: TaskView[]): HTMLElement {
   return wrap;
 }
 
-function activityList(events: ActivityEvent[], limit?: number): HTMLElement {
+function activityList(events: ActivityEvent[], limit?: number, emptyMsg?: string): HTMLElement {
   const sObj = S();
   const max = limit ?? snapshot?.maxHistoryItems ?? 200;
   const wrap = h('div', { class: 'event-list' });
@@ -510,8 +638,69 @@ function activityList(events: ActivityEvent[], limit?: number): HTMLElement {
     el.title = [e.detail, e.at].filter(Boolean).join(' · ');
     wrap.appendChild(el);
   }
-  if (!wrap.childElementCount) wrap.appendChild(h('div', { class: 'empty' }, `<div class="big">⏱</div><div>${esc(sObj.noRecentEvents)}</div>`));
+  if (!wrap.childElementCount) wrap.appendChild(h('div', { class: 'empty' }, `<div class="big">⏱</div><div>${esc(emptyMsg || sObj.noRecentEvents)}</div>`));
   return wrap;
+}
+
+function activityView(swarm: SwarmView): HTMLElement {
+  const sObj = S();
+  const card = h('div', { class: 'card' });
+  const head = h('div', { class: 'card-head' });
+  head.appendChild(h('h2', {}, esc(sObj.activityTitle(swarm.title))));
+  const countEl = h('span', { class: 'faint' });
+  head.appendChild(countEl);
+  card.appendChild(head);
+
+  const bar = h('div', { class: 'filter-bar' });
+  const chips = h('div', { class: 'filter-chips' });
+  const kinds: Array<[ActivityFilterKind, string]> = [
+    ['all', sObj.filterAll],
+    ['board', sObj.filterBoard],
+    ['tool', sObj.filterTools],
+    ['planner', sObj.filterPlanner],
+    ['error', sObj.filterErrors],
+  ];
+  const host = h('div');
+  const renderList = () => {
+    const filtered = filterActivity(swarm.activity, activityFilterKind, activityFilterQuery);
+    countEl.textContent = `${filtered.length}/${swarm.activity.length}`;
+    host.innerHTML = '';
+    const emptyMsg = swarm.activity.length ? sObj.noFilteredMatches : sObj.noRecentEvents;
+    host.appendChild(activityList(filtered, undefined, emptyMsg));
+  };
+
+  for (const [k, label] of kinds) {
+    const b = h('button', {
+      type: 'button',
+      class: `filter-chip ${activityFilterKind === k ? 'active' : ''}`,
+    }, esc(label));
+    b.addEventListener('click', () => {
+      activityFilterKind = k;
+      for (const child of Array.from(chips.children)) child.classList.remove('active');
+      b.classList.add('active');
+      renderList();
+    });
+    chips.appendChild(b);
+  }
+
+  const input = h('input', {
+    id: 'activity-filter',
+    class: 'input filter-input-sm',
+    placeholder: sObj.activityFilterPlaceholder,
+    'aria-label': sObj.activityFilterPlaceholder,
+  }) as HTMLInputElement;
+  input.value = activityFilterQuery;
+  input.addEventListener('input', () => {
+    activityFilterQuery = input.value;
+    renderList();
+  });
+
+  bar.appendChild(chips);
+  bar.appendChild(input);
+  card.appendChild(bar);
+  renderList();
+  card.appendChild(host);
+  return card;
 }
 
 function swarmHeader(swarm: SwarmView): HTMLElement {
@@ -547,15 +736,39 @@ function swarmHeader(swarm: SwarmView): HTMLElement {
 
   card.appendChild(progressBar(swarm));
 
-  const activeCount = swarm.members.filter((m) => m.state !== 'killed' && m.state !== 'stopped' && m.state !== 'done' && m.conversationId).length;
+  const activeIds = swarm.members
+    .filter((m) => m.state !== 'killed' && m.state !== 'stopped' && m.state !== 'done' && m.conversationId)
+    .map((m) => m.conversationId as string);
+  const activeCount = activeIds.length;
+  const activeWorkers = activeWorkerMembers(swarm);
+  const terminatedWorkers = terminatedWorkerMembers(swarm);
   const actions = h('div', { class: 'agent-actions' });
+  actions.appendChild(
+    btn(
+      sObj.stopActiveWorkersBtn(activeWorkers.length),
+      () => {
+        if (activeWorkers.length) {
+          post({
+            type: 'stopActiveWorkers',
+            swarmId: swarm.id,
+            conversationIds: activeWorkers.map((m) => m.conversationId as string),
+            agentNames: activeWorkers.map((m) => m.name),
+          });
+        } else {
+          toast(sObj.noActiveWorkersSwarm);
+        }
+      },
+      hasProblematicSwarmState(swarm) ? 'btn-danger' : '',
+      activeWorkers.length === 0,
+      sObj.noActiveWorkersSwarm,
+    ),
+  );
   actions.appendChild(
     btn(
       sObj.stopAllSwarmAgents(activeCount),
       () => {
-        const ids = swarm.members.filter((m) => m.state !== 'killed' && m.state !== 'stopped' && m.conversationId).map((m) => m.conversationId as string);
-        if (ids.length) {
-          post({ type: 'cancelSwarm', swarmId: swarm.id, conversationIds: ids });
+        if (activeIds.length) {
+          post({ type: 'cancelSwarm', swarmId: swarm.id, conversationIds: activeIds });
         } else {
           toast(sObj.noActiveAgentsSwarm);
         }
@@ -563,6 +776,25 @@ function swarmHeader(swarm: SwarmView): HTMLElement {
       'btn-danger',
       activeCount === 0,
       sObj.noActiveAgentsSwarm,
+    ),
+  );
+  actions.appendChild(
+    btn(
+      sObj.cleanupTerminatedWorkersBtn(terminatedWorkers.length),
+      () => {
+        if (terminatedWorkers.length) {
+          post({
+            type: 'cleanupTerminatedWorkers',
+            swarmId: swarm.id,
+            conversationIds: terminatedWorkers.map((m) => m.conversationId as string),
+          });
+        } else {
+          toast(sObj.noTerminatedWorkersSwarm);
+        }
+      },
+      'btn-danger',
+      terminatedWorkers.length === 0,
+      sObj.noTerminatedWorkersSwarm,
     ),
   );
   actions.appendChild(
@@ -584,6 +816,9 @@ function swarmHeader(swarm: SwarmView): HTMLElement {
       toast(sObj.convIdCopied(swarm.id.slice(0, 8)));
     }),
   );
+  actions.appendChild(
+    btn(sObj.exportReport, () => post({ type: 'exportReport', swarmId: swarm.id })),
+  );
   card.appendChild(actions);
   card.appendChild(boardPostBox(swarm));
   return card;
@@ -600,6 +835,7 @@ function boardPostBox(swarm: SwarmView): HTMLElement {
     dl.appendChild(opt);
   }
   const input = h('input', {
+    id: 'board-post-input',
     class: 'input board-post-input',
     placeholder: sObj.postToBoardPlaceholder,
     'aria-label': sObj.postToBoardTitle,
@@ -633,7 +869,24 @@ function alertsBanner(swarm: SwarmView): HTMLElement | null {
   if (!swarm.alerts.length) return null;
   const sObj = S();
   const wrap = h('div', { class: 'alerts' });
-  const head = h('div', { class: 'alerts-head' }, `⚠ ${esc(sObj.alertsTitle)}`);
+  const head = h('div', { class: 'alerts-head' });
+  head.appendChild(h('span', {}, `⚠ ${esc(sObj.alertsTitle)}`));
+  const activeWorkers = activeWorkerMembers(swarm);
+  if (activeWorkers.length > 1) {
+    head.appendChild(
+      btn(
+        sObj.stopActiveWorkersBtn(activeWorkers.length),
+        () =>
+          post({
+            type: 'stopActiveWorkers',
+            swarmId: swarm.id,
+            conversationIds: activeWorkers.map((m) => m.conversationId as string),
+            agentNames: activeWorkers.map((m) => m.name),
+          }),
+        'btn-danger',
+      ),
+    );
+  }
   wrap.appendChild(head);
   for (const a of swarm.alerts) {
     const row = h('div', { class: `alert alert-${a.severity}` });
@@ -686,6 +939,7 @@ function globalActions(): HTMLElement {
   const wrap = h('div', { class: 'global-actions' });
   const allMembers = (snapshot?.swarms || []).flatMap((s) => s.members);
   const alive = allMembers.filter((m) => m.conversationId && m.state !== 'killed' && m.state !== 'stopped' && m.state !== 'done');
+  const terminatedGlobal = terminatedHistoryConversations(snapshot?.history || []);
   const historyCount = snapshot?.history.length || 0;
   wrap.appendChild(
     btn(
@@ -694,6 +948,15 @@ function globalActions(): HTMLElement {
       'btn-danger',
       alive.length === 0,
       sObj.noActiveAgentsGlobal,
+    ),
+  );
+  wrap.appendChild(
+    btn(
+      sObj.cleanupTerminatedGlobalBtn(terminatedGlobal.length),
+      () => post({ type: 'cleanupTerminatedGlobal' }),
+      'btn-danger',
+      terminatedGlobal.length === 0,
+      sObj.noTerminatedGlobal,
     ),
   );
   wrap.appendChild(
@@ -714,6 +977,7 @@ function tabsBar(): HTMLElement {
     ['overview', sObj.tabOverview, null],
     ['agents', sObj.tabAgents, currentSwarm()?.members.length ?? 0],
     ['topology', sObj.tabTopology, currentSwarm()?.topology?.length ?? null],
+    ['timeline', sObj.tabTimeline, currentSwarm()?.members.length ?? null],
     ['activity', sObj.tabActivity, currentSwarm()?.activity.length ?? 0],
     ['history', sObj.tabHistory, snapshot?.history.length ?? 0],
     ['models', sObj.tabModels, snapshot?.models.length ?? 0],
@@ -939,7 +1203,6 @@ function aggregateTopologyEdges(swarm: SwarmView): Array<{ from: string; to: str
 function buildTopologySvg(swarm: SwarmView): SVGSVGElement {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 760 240');
   svg.setAttribute('class', 'topo-svg');
   svg.setAttribute('role', 'img');
 
@@ -964,24 +1227,63 @@ function buildTopologySvg(swarm: SwarmView): SVGSVGElement {
   for (const g of [...ghosts].sort()) rowNames.push(g);
 
   const n = rowNames.length;
-  const spacing = n > 1 ? Math.min(96, 620 / (n - 1)) : 0;
-  const x0 = 380 - (spacing * (n - 1)) / 2;
+  const maxCols = 6;
+  const numRows = n > maxCols ? Math.ceil(n / maxCols) : 1;
+  const perRow = numRows > 1 ? Math.ceil(n / numRows) : n;
+  const firstRowY = 172;
+  const rowGap = 92;
+  const svgHeight = Math.max(250, firstRowY + (numRows - 1) * rowGap + 74);
+  svg.setAttribute('viewBox', `0 0 760 ${svgHeight}`);
+
   const coordNode: TopoNode = {
     name: coordKey,
     member: coord || null,
     x: 380,
-    y: 48,
+    y: 52,
     r: 24,
     ghost: !coord,
   };
   const nodes: TopoNode[] = [coordNode];
-  rowNames.forEach((name, i) => {
-    const member = byName.get(name) || null;
-    nodes.push({ name, member, x: n === 1 ? 380 : x0 + i * spacing, y: 176, r: member ? 22 : 16, ghost: !member });
-  });
+
+  for (let rowIdx = 0; rowIdx < numRows; rowIdx++) {
+    const start = rowIdx * perRow;
+    const slice = rowNames.slice(start, start + perRow);
+    const count = slice.length;
+    const spacing = count > 1 ? Math.min(110, 620 / (count - 1)) : 0;
+    const stagger = numRows > 1 && rowIdx % 2 === 1 && count === perRow ? Math.min(26, spacing * 0.25) : 0;
+    const x0 = 380 - (spacing * (count - 1)) / 2 + stagger;
+    const y = firstRowY + rowIdx * rowGap;
+    slice.forEach((name, i) => {
+      const member = byName.get(name) || null;
+      nodes.push({
+        name,
+        member,
+        x: count === 1 ? 380 + stagger : x0 + i * spacing,
+        y,
+        r: member ? 22 : 16,
+        ghost: !member,
+      });
+    });
+  }
+
   const nodeAt = (name: string): TopoNode | undefined => nodes.find((nd) => nd.name === name);
 
   const defs = document.createElementNS(NS, 'defs');
+  const shadow = document.createElementNS(NS, 'filter');
+  shadow.setAttribute('id', 'topo-node-shadow');
+  shadow.setAttribute('x', '-30%');
+  shadow.setAttribute('y', '-30%');
+  shadow.setAttribute('width', '160%');
+  shadow.setAttribute('height', '160%');
+  const feDrop = document.createElementNS(NS, 'feDropShadow');
+  feDrop.setAttribute('dx', '0');
+  feDrop.setAttribute('dy', '2');
+  feDrop.setAttribute('stdDeviation', '2.5');
+  feDrop.setAttribute('flood-color', '#000');
+  feDrop.setAttribute('flood-opacity', '0.32');
+  shadow.appendChild(feDrop);
+  defs.appendChild(shadow);
+
   for (const kind of ['brief', 'done', 'message'] as const) {
     const marker = document.createElementNS(NS, 'marker');
     marker.setAttribute('id', `topo-arrow-${kind}`);
@@ -1002,63 +1304,107 @@ function buildTopologySvg(swarm: SwarmView): SVGSVGElement {
   // Archi base (coordinatore → worker), tratteggiati.
   for (const nd of nodes) {
     if (nd === coordNode) continue;
+    const dx = nd.x - coordNode.x;
+    const dy = nd.y - coordNode.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const ux = dx / dist;
+    const uy = dy / dist;
     const line = document.createElementNS(NS, 'line');
-    line.setAttribute('x1', String(coordNode.x));
-    line.setAttribute('y1', String(coordNode.y + coordNode.r));
-    line.setAttribute('x2', String(nd.x));
-    line.setAttribute('y2', String(nd.y - nd.r - 4));
+    line.setAttribute('x1', String(coordNode.x + ux * (coordNode.r + 4)));
+    line.setAttribute('y1', String(coordNode.y + uy * (coordNode.r + 4)));
+    line.setAttribute('x2', String(nd.x - ux * (nd.r + 4)));
+    line.setAttribute('y2', String(nd.y - uy * (nd.r + 4)));
     line.setAttribute('class', 'topo-base');
     svg.appendChild(line);
   }
 
   // Archi dai messaggi recenti della board (aggregati per coppia).
   const edges = aggregateTopologyEdges(swarm);
+  const edgeDirSet = new Set(edges.map((e) => `${e.from}>${e.to}`));
   const pairCount = new Map<string, number>();
   edges.forEach((e) => {
     const a = nodeAt(e.from);
     const b = nodeAt(e.to);
-    if (!a || !b) return;
+    if (!a || !b || a === b) return;
     const kind = e.kinds.has('brief') ? 'brief' : e.kinds.has('done') ? 'done' : 'message';
     const pairKey = `${a.name}>${b.name}`;
     const offsetIdx = pairCount.get(pairKey) || 0;
     pairCount.set(pairKey, offsetIdx + 1);
-    const bow = 14 + offsetIdx * 14;
-    const bothRow = a === coordNode ? false : true;
-    let d: string;
-    if (a === coordNode || b === coordNode) {
-      const [sx, sy, ex, ey] = a === coordNode ? [a.x, a.y + a.r, b.x, b.y - b.r - 4] : [b.x, b.y - b.r - 4, a.x, a.y + a.r];
-      const mx = (sx + ex) / 2 + (sx < ex ? bow : -bow) * 0.35;
-      const my = (sy + ey) / 2;
-      d = `M ${sx} ${sy} Q ${mx} ${my} ${ex} ${ey}`;
-    } else if (bothRow) {
-      const sx = a.x, sy = a.y - a.r - 2, ex = b.x, ey = b.y - b.r - 2;
-      const mx = (sx + ex) / 2;
-      const my = Math.min(sy, ey) - 26 - bow;
-      d = `M ${sx} ${sy} Q ${mx} ${my} ${ex} ${ey}`;
-    } else {
-      d = `M ${a.x} ${a.y} L ${b.x} ${b.y}`;
+    const hasReverse = edgeDirSet.has(`${b.name}>${a.name}`);
+
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const nx = -uy;
+    const ny = ux;
+
+    const sx = a.x + ux * (a.r + 3);
+    const sy = a.y + uy * (a.r + 3);
+    const ex = b.x - ux * (b.r + 6);
+    const ey = b.y - uy * (b.r + 6);
+
+    const sameRow = Math.abs(a.y - b.y) < 4;
+    let curve = (hasReverse ? 28 : 14) + offsetIdx * 14;
+    if (sameRow) {
+      curve = (hasReverse ? 34 : 30) + offsetIdx * 14;
+      // Single-direction same-row edges arch upward clear of labels below nodes.
+      if (!hasReverse && ny > 0) curve = -curve;
     }
+
+    const cx = (sx + ex) / 2 + nx * curve;
+    const cy = (sy + ey) / 2 + ny * curve;
+    const d = `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+
+    const isFlowing =
+      kind === 'brief' &&
+      (coordNode.member?.state === 'working' || b.member?.state === 'working' || a.member?.state === 'working');
+
     const path = document.createElementNS(NS, 'path');
     path.setAttribute('d', d);
-    path.setAttribute('class', `topo-edge edge-${kind}`);
+    path.setAttribute('class', `topo-edge edge-${kind}${isFlowing ? ' edge-flowing' : ''}`);
     path.setAttribute('marker-end', `url(#topo-arrow-${kind})`);
+    const edgeTitle = document.createElementNS(NS, 'title');
+    edgeTitle.textContent = `${e.from} → ${e.to} (${e.count}× ${[...e.kinds].join(', ')})`;
+    path.appendChild(edgeTitle);
     svg.appendChild(path);
+
     if (e.count > 1) {
+      // True quadratic Bezier midpoint: B(0.5) = 0.25*P0 + 0.5*P1 + 0.25*P2
+      const bx = 0.25 * sx + 0.5 * cx + 0.25 * ex;
+      const by = 0.25 * sy + 0.5 * cy + 0.25 * ey;
+      const labelText = `×${e.count}`;
+      const pillW = Math.max(20, labelText.length * 6.5 + 8);
+
+      const badgeG = document.createElementNS(NS, 'g');
+      badgeG.setAttribute('class', 'topo-edge-badge');
+
+      const pill = document.createElementNS(NS, 'rect');
+      pill.setAttribute('class', `topo-edge-pill edge-pill-${kind}`);
+      pill.setAttribute('x', (bx - pillW / 2).toFixed(1));
+      pill.setAttribute('y', (by - 8).toFixed(1));
+      pill.setAttribute('width', pillW.toFixed(1));
+      pill.setAttribute('height', '16');
+      pill.setAttribute('rx', '8');
+      badgeG.appendChild(pill);
+
       const mid = document.createElementNS(NS, 'text');
-      const t0 = a === coordNode ? a : b;
-      const t1 = a === coordNode ? b : a;
-      mid.setAttribute('x', String((t0.x + t1.x) / 2));
-      mid.setAttribute('y', String((Math.min(t0.y, t1.y) + Math.max(t0.y, t1.y)) / 2 + (a === coordNode || b === coordNode ? 0 : -30 - bow)));
+      mid.setAttribute('x', bx.toFixed(1));
+      mid.setAttribute('y', by.toFixed(1));
+      mid.setAttribute('dy', '0.35em');
       mid.setAttribute('class', 'topo-edge-count');
-      mid.textContent = `×${e.count}`;
-      svg.appendChild(mid);
+      mid.textContent = labelText;
+      badgeG.appendChild(mid);
+
+      svg.appendChild(badgeG);
     }
   });
   if (!edges.length) {
     const sObj = S();
     const t = document.createElementNS(NS, 'text');
     t.setAttribute('x', '380');
-    t.setAttribute('y', '120');
+    t.setAttribute('y', String(Math.round(svgHeight / 2)));
     t.setAttribute('class', 'topo-empty');
     t.setAttribute('text-anchor', 'middle');
     t.textContent = sObj.topologyNoEdges;
@@ -1068,31 +1414,99 @@ function buildTopologySvg(swarm: SwarmView): SVGSVGElement {
   // Nodi (dopo gli archi, sopra).
   for (const nd of nodes) {
     const state = nd.member ? nd.member.state : 'unknown';
+    const isCoord = nd === coordNode;
     const g = document.createElementNS(NS, 'g');
     g.setAttribute('transform', `translate(${nd.x}, ${nd.y})`);
-    g.setAttribute('class', `topo-node state-${state}${nd.ghost ? ' ghost' : ''}`);
+    g.setAttribute('class', `topo-node state-${state}${nd.ghost ? ' ghost' : ''}${isCoord ? ' is-coord' : ''}`);
+
+    const tip = document.createElementNS(NS, 'title');
+    if (nd.member) {
+      const m = nd.member;
+      const lines = [`${m.name} (${m.role})`, `State: ${m.state}`];
+      if (m.activity) lines.push(`Activity: ${m.activity}`);
+      if (m.elapsedMs && m.elapsedMs > 0) lines.push(`Elapsed: ${fmtDuration(m.elapsedMs)}`);
+      if (m.tokens) lines.push(`Tokens: ${fmtTokens(m.tokens.input + m.tokens.output)}`);
+      if (m.taskTitle) lines.push(`Task: ${m.taskTitle}`);
+      if (m.unread > 0) lines.push(`Unread: ${m.unread}`);
+      tip.textContent = lines.join('\n');
+    } else {
+      tip.textContent = `${nd.name} (external)`;
+    }
+    g.appendChild(tip);
+
     if (state === 'working') {
       const ring = document.createElementNS(NS, 'circle');
       ring.setAttribute('class', 'pulse-ring');
       ring.setAttribute('r', String(nd.r));
       g.appendChild(ring);
     }
+    if (isCoord) {
+      const outer = document.createElementNS(NS, 'circle');
+      outer.setAttribute('class', 'coord-ring');
+      outer.setAttribute('r', String(nd.r + 5));
+      g.appendChild(outer);
+
+      const crown = document.createElementNS(NS, 'path');
+      crown.setAttribute('class', 'coord-crown');
+      crown.setAttribute('d', `M -7 ${-nd.r - 8} L -9 ${-nd.r - 15} L -3 ${-nd.r - 11} L 0 ${-nd.r - 16} L 3 ${-nd.r - 11} L 9 ${-nd.r - 15} L 7 ${-nd.r - 8} Z`);
+      g.appendChild(crown);
+    }
+
     const c = document.createElementNS(NS, 'circle');
     c.setAttribute('class', 'node-circle');
     c.setAttribute('r', String(nd.r));
+    c.setAttribute('filter', 'url(#topo-node-shadow)');
     g.appendChild(c);
+
     const init = document.createElementNS(NS, 'text');
     init.setAttribute('class', 'node-initials');
     init.setAttribute('text-anchor', 'middle');
     init.setAttribute('dy', '0.35em');
     init.textContent = nd.ghost ? '·' : initials(nd.member!.name);
     g.appendChild(init);
+
+    if (nd.member && nd.member.unread > 0) {
+      const bx = nd.r * 0.72;
+      const by = -nd.r * 0.72;
+      const unreadText = nd.member.unread > 99 ? '99+' : String(nd.member.unread);
+      const bw = Math.max(15, unreadText.length * 6 + 7);
+      const badge = document.createElementNS(NS, 'rect');
+      badge.setAttribute('class', 'topo-unread-bg');
+      badge.setAttribute('x', (bx - bw / 2).toFixed(1));
+      badge.setAttribute('y', (by - 7.5).toFixed(1));
+      badge.setAttribute('width', bw.toFixed(1));
+      badge.setAttribute('height', '15');
+      badge.setAttribute('rx', '7.5');
+      g.appendChild(badge);
+
+      const bText = document.createElementNS(NS, 'text');
+      bText.setAttribute('class', 'topo-unread-text');
+      bText.setAttribute('x', bx.toFixed(1));
+      bText.setAttribute('y', by.toFixed(1));
+      bText.setAttribute('dy', '0.35em');
+      bText.textContent = unreadText;
+      g.appendChild(bText);
+    }
+
     const label = document.createElementNS(NS, 'text');
     label.setAttribute('class', 'node-label');
     label.setAttribute('text-anchor', 'middle');
     label.setAttribute('y', String(nd.r + 14));
     label.textContent = nd.ghost ? nd.name : nd.member!.name;
     g.appendChild(label);
+
+    const sublabel = document.createElementNS(NS, 'text');
+    sublabel.setAttribute('class', 'node-sublabel');
+    sublabel.setAttribute('text-anchor', 'middle');
+    sublabel.setAttribute('y', String(nd.r + 26));
+    if (nd.member) {
+      const m = nd.member;
+      sublabel.textContent = m.elapsedMs && m.elapsedMs > 0 ? `${m.state} · ${fmtDuration(m.elapsedMs)}` : m.state;
+    } else {
+      sublabel.textContent = 'external';
+    }
+    g.appendChild(sublabel);
+
     if (nd.member) {
       const m = nd.member;
       g.style.cursor = 'pointer';
@@ -1129,6 +1543,238 @@ function topologyView(swarm: SwarmView): HTMLElement {
   return card;
 }
 
+function fmtAxisOffset(ms: number): string {
+  if (ms <= 0) return '0s';
+  return `+${fmtDuration(ms)}`;
+}
+
+function buildTimelineSvg(swarm: SwarmView, data: TimelineData): SVGSVGElement {
+  const NS = 'http://www.w3.org/2000/svg';
+  const sObj = S();
+  const width = 760;
+  const labelW = 150;
+  const plotX = 156;
+  const plotW = 580;
+  const topPad = 34;
+  const laneH = 36;
+  const height = Math.max(120, topPad + data.lanes.length * laneH + 14);
+
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('class', 'tl-svg');
+  svg.setAttribute('role', 'img');
+
+  if (data.lanes.length === 0) {
+    const empty = document.createElementNS(NS, 'text');
+    empty.setAttribute('x', String(width / 2));
+    empty.setAttribute('y', String(height / 2));
+    empty.setAttribute('class', 'tl-empty');
+    empty.setAttribute('text-anchor', 'middle');
+    empty.textContent = sObj.timelineEmpty;
+    svg.appendChild(empty);
+    return svg;
+  }
+
+  const spanMs = Math.max(1, data.totalMs);
+  const toX = (ms: number): number => plotX + ((ms - data.minMs) / spanMs) * plotW;
+
+  // Time axis + gridlines
+  const axisY = 24;
+  const axisLine = document.createElementNS(NS, 'line');
+  axisLine.setAttribute('x1', String(plotX));
+  axisLine.setAttribute('y1', String(axisY));
+  axisLine.setAttribute('x2', String(plotX + plotW));
+  axisLine.setAttribute('y2', String(axisY));
+  axisLine.setAttribute('class', 'tl-axis-line');
+  svg.appendChild(axisLine);
+
+  const tickCount = 5;
+  for (let i = 0; i < tickCount; i++) {
+    const frac = i / (tickCount - 1);
+    const x = plotX + frac * plotW;
+    const offsetMs = Math.round(frac * data.totalMs);
+
+    const grid = document.createElementNS(NS, 'line');
+    grid.setAttribute('x1', String(x));
+    grid.setAttribute('y1', String(axisY));
+    grid.setAttribute('x2', String(x));
+    grid.setAttribute('y2', String(height - 8));
+    grid.setAttribute('class', 'tl-grid-line');
+    svg.appendChild(grid);
+
+    const tickText = document.createElementNS(NS, 'text');
+    tickText.setAttribute('x', String(x));
+    tickText.setAttribute('y', '15');
+    tickText.setAttribute('class', 'tl-axis-label');
+    tickText.setAttribute('text-anchor', i === 0 ? 'start' : i === tickCount - 1 ? 'end' : 'middle');
+    tickText.textContent = fmtAxisOffset(offsetMs);
+    svg.appendChild(tickText);
+  }
+
+  // Lanes
+  data.lanes.forEach((lane, idx) => {
+    const y = topPad + idx * laneH;
+    const g = document.createElementNS(NS, 'g');
+    g.setAttribute('class', `tl-lane state-${lane.state}${lane.isBottleneck ? ' is-bottleneck' : ''}`);
+    g.style.cursor = 'pointer';
+
+    const title = document.createElementNS(NS, 'title');
+    const waitPct = Math.round(lane.waitRatio * 100);
+    const parts = [
+      `${lane.name} (${lane.state})`,
+      `Duration: ${fmtDuration(lane.durationMs)}`,
+      `${sObj.timelineWaitLabel}: ${fmtDuration(lane.waitMs)} (${waitPct}%)`,
+      `${sObj.timelineTasksLabel}: ${lane.tasks.length}`,
+    ];
+    if (lane.bottleneckReason) parts.push(`⚠ ${lane.bottleneckReason}`);
+    title.textContent = parts.join(' · ');
+    g.appendChild(title);
+
+    const bg = document.createElementNS(NS, 'rect');
+    bg.setAttribute('x', '4');
+    bg.setAttribute('y', String(y + 1));
+    bg.setAttribute('width', String(width - 8));
+    bg.setAttribute('height', String(laneH - 4));
+    bg.setAttribute('rx', '5');
+    bg.setAttribute('class', `tl-lane-bg${idx % 2 === 1 ? ' alt' : ''}`);
+    g.appendChild(bg);
+
+    const displayName = lane.name.length > 17 ? `${lane.name.slice(0, 16)}…` : lane.name;
+    const nameEl = document.createElementNS(NS, 'text');
+    nameEl.setAttribute('x', '10');
+    nameEl.setAttribute('y', String(y + 15));
+    nameEl.setAttribute('class', 'tl-lane-name');
+    nameEl.textContent = displayName;
+    g.appendChild(nameEl);
+
+    const subEl = document.createElementNS(NS, 'text');
+    subEl.setAttribute('x', '10');
+    subEl.setAttribute('y', String(y + 27));
+    subEl.setAttribute('class', `tl-lane-sub${lane.isBottleneck ? ' bottleneck' : ''}`);
+    if (lane.isBottleneck) {
+      subEl.textContent = `⚠ ${sObj.timelineBottleneckBadge}`;
+    } else if (lane.isCoordinator) {
+      subEl.textContent = `${sObj.timelineCoordTag} · ${fmtDuration(lane.durationMs)}`;
+    } else {
+      subEl.textContent = `${lane.state} · ${fmtDuration(lane.durationMs)}`;
+    }
+    g.appendChild(subEl);
+
+    // Clip/bound bar within plot area
+    const barX = Math.max(plotX, Math.min(plotX + plotW - 4, toX(lane.startMs)));
+    const barEndX = Math.max(barX + 4, Math.min(plotX + plotW, toX(lane.endMs)));
+    const barW = Math.max(4, barEndX - barX);
+
+    const execBar = document.createElementNS(NS, 'rect');
+    execBar.setAttribute('x', String(barX));
+    execBar.setAttribute('y', String(y + 6));
+    execBar.setAttribute('width', String(barW));
+    execBar.setAttribute('height', '15');
+    execBar.setAttribute('rx', '4');
+    execBar.setAttribute('class', `tl-exec-bar state-${lane.state}`);
+    g.appendChild(execBar);
+
+    // Board-wait / idle segments
+    for (const seg of lane.waitSegments) {
+      const sx = Math.max(plotX, Math.min(plotX + plotW - 2, toX(seg.startMs)));
+      const ex = Math.max(sx + 2, Math.min(plotX + plotW, toX(seg.endMs)));
+      const sw = Math.max(2, ex - sx);
+      const waitRect = document.createElementNS(NS, 'rect');
+      waitRect.setAttribute('x', String(sx));
+      waitRect.setAttribute('y', String(y + 6));
+      waitRect.setAttribute('width', String(sw));
+      waitRect.setAttribute('height', '15');
+      waitRect.setAttribute('rx', '2');
+      waitRect.setAttribute('class', `tl-wait-seg kind-${seg.kind}`);
+      const segTitle = document.createElementNS(NS, 'title');
+      segTitle.textContent = `${seg.kind}: ${fmtDuration(seg.durationMs)}${seg.reason ? ` (${seg.reason})` : ''}`;
+      waitRect.appendChild(segTitle);
+      g.appendChild(waitRect);
+    }
+
+    // Task spans along bottom of lane
+    for (const t of lane.tasks) {
+      const tx = Math.max(plotX, Math.min(plotX + plotW - 3, toX(t.startMs)));
+      const tex = Math.max(tx + 3, Math.min(plotX + plotW, toX(t.endMs)));
+      const tw = Math.max(3, tex - tx);
+      const taskRect = document.createElementNS(NS, 'rect');
+      taskRect.setAttribute('x', String(tx));
+      taskRect.setAttribute('y', String(y + 24));
+      taskRect.setAttribute('width', String(tw));
+      taskRect.setAttribute('height', '4');
+      taskRect.setAttribute('rx', '2');
+      taskRect.setAttribute('class', `tl-task-bar status-${t.status}`);
+      const taskTitle = document.createElementNS(NS, 'title');
+      taskTitle.textContent = `${t.title} (${t.status} · ${fmtDuration(t.durationMs)})`;
+      taskRect.appendChild(taskTitle);
+      g.appendChild(taskRect);
+    }
+
+    // Bottleneck highlight border on execution bar
+    if (lane.isBottleneck) {
+      const bnBorder = document.createElementNS(NS, 'rect');
+      bnBorder.setAttribute('x', String(barX - 1));
+      bnBorder.setAttribute('y', String(y + 5));
+      bnBorder.setAttribute('width', String(barW + 2));
+      bnBorder.setAttribute('height', '17');
+      bnBorder.setAttribute('rx', '5');
+      bnBorder.setAttribute('class', 'tl-bottleneck-ring');
+      g.appendChild(bnBorder);
+    }
+
+    // Suppress unused variable warning for labelW by keeping layout explicit
+    void labelW;
+
+    g.addEventListener('click', () => {
+      activeTab = 'agents';
+      expanded.add(`${swarm.id}:${lane.name}`);
+      vscode.setState({ selectedSwarmId, activeTab });
+      render();
+    });
+
+    svg.appendChild(g);
+  });
+
+  return svg;
+}
+
+function timelineView(swarm: SwarmView): HTMLElement {
+  const sObj = S();
+  const data = buildTimelineData(swarm);
+  const card = h('div', { class: 'card tl-card' });
+  const head = h('div', { class: 'card-head' });
+  head.appendChild(h('h2', {}, esc(sObj.timelineTitle)));
+  head.appendChild(h('span', { class: 'faint' }, esc(sObj.timelineHint)));
+  card.appendChild(head);
+
+  const summary = h(
+    'div',
+    { class: 'tl-summary' },
+    esc(
+      sObj.timelineSummary(
+        fmtDuration(data.summary.totalMs),
+        fmtDuration(data.summary.totalWaitMs),
+        data.summary.bottleneckCount,
+      ),
+    ),
+  );
+  card.appendChild(summary);
+  card.appendChild(buildTimelineSvg(swarm, data));
+
+  const legend = h('div', { class: 'topo-legend tl-legend' });
+  for (const [cls, label] of [
+    ['swatch-tl-working', sObj.timelineLegendWorking],
+    ['swatch-tl-done', sObj.timelineLegendDone],
+    ['swatch-tl-wait', sObj.timelineLegendWait],
+    ['swatch-tl-task', sObj.timelineLegendTask],
+    ['swatch-tl-bottleneck', sObj.timelineLegendBottleneck],
+  ] as Array<[string, string]>) {
+    legend.appendChild(h('span', { class: 'topo-legend-item' }, `<span class="swatch ${cls}"></span>${esc(label)}`));
+  }
+  card.appendChild(legend);
+  return card;
+}
+
 // ── render ───────────────────────────────────────────
 function render() {
   const sObj = S();
@@ -1139,9 +1785,10 @@ function render() {
 
   const scrollY = window.scrollY;
   const activeEl = document.activeElement as HTMLInputElement | null;
-  const wasFiltering = activeEl?.id === 'history-filter';
-  const selStart = wasFiltering ? activeEl?.selectionStart : null;
-  const selEnd = wasFiltering ? activeEl?.selectionEnd : null;
+  const activeId = activeEl?.id || '';
+  const activeStepFilter = activeEl?.getAttribute?.('data-step-filter') || '';
+  const selStart = activeEl && 'selectionStart' in activeEl ? activeEl.selectionStart : null;
+  const selEnd = activeEl && 'selectionEnd' in activeEl ? activeEl.selectionEnd : null;
 
   const swarm = currentSwarm();
   root.innerHTML = '';
@@ -1160,7 +1807,7 @@ function render() {
 
   if (activeTab === 'history') {
     root.appendChild(historyView());
-    if (wasFiltering) {
+    if (activeId === 'history-filter') {
       const nextInput = document.getElementById('history-filter') as HTMLInputElement | null;
       if (nextInput) {
         nextInput.focus();
@@ -1208,12 +1855,26 @@ function render() {
   } else if (activeTab === 'topology') {
     root.appendChild(swarmHeader(swarm));
     root.appendChild(topologyView(swarm));
+  } else if (activeTab === 'timeline') {
+    root.appendChild(swarmHeader(swarm));
+    root.appendChild(timelineView(swarm));
   } else if (activeTab === 'activity') {
     root.appendChild(swarmHeader(swarm));
-    const card = h('div', { class: 'card' });
-    card.appendChild(h('div', { class: 'card-head' }, `<h2>${esc(sObj.activityTitle(swarm.title))}</h2>`));
-    card.appendChild(activityList(swarm.activity));
-    root.appendChild(card);
+    root.appendChild(activityView(swarm));
+  }
+  if (activeId === 'activity-filter') {
+    const nextAct = document.getElementById('activity-filter') as HTMLInputElement | null;
+    if (nextAct) {
+      nextAct.focus();
+      if (selStart !== null && selEnd !== null) nextAct.setSelectionRange(selStart, selEnd);
+    }
+  } else if (activeStepFilter) {
+    const escAttr = activeStepFilter.replace(/"/g, '\\"');
+    const nextStep = root.querySelector(`[data-step-filter="${escAttr}"]`) as HTMLInputElement | null;
+    if (nextStep) {
+      nextStep.focus();
+      if (selStart !== null && selEnd !== null) nextStep.setSelectionRange(selStart, selEnd);
+    }
   }
   window.scrollTo(0, scrollY);
 }

@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { brainDirs, ideUserDataDirs, listProductDirs } from './discovery';
+import { isSqliteAvailable, upsertKvConversation } from './sqliteBridge';
 
 /**
  * Lettura dei dati "su disco" dello swarm nativo di Antigravity:
@@ -507,10 +508,7 @@ export async function deleteConversationFromDisk(conversationId: string): Promis
  * - key: 'google.google-antigravity', value: JSON with { lastConversationId: target_id }
  */
 export async function switchAntigravityActiveConversation(conversationId: string): Promise<boolean> {
-  let DatabaseSync: any;
-  try {
-    DatabaseSync = require('node:sqlite').DatabaseSync;
-  } catch {
+  if (!isSqliteAvailable()) {
     return false;
   }
 
@@ -534,29 +532,8 @@ export async function switchAntigravityActiveConversation(conversationId: string
 
   let updated = 0;
   for (const dbPath of new Set(candidateDbs)) {
-    let db: any;
-    try {
-      db = new DatabaseSync(dbPath, { timeout: 3000 });
-      // Update pendingConversationId
-      db.prepare(`INSERT OR REPLACE INTO ItemTable (key, value) VALUES ('antigravity.pendingConversationId', ?)`).run(conversationId);
-
-      // Update google.google-antigravity se presente o workspace attivo
-      const row = db.prepare(`SELECT value FROM ItemTable WHERE key = 'google.google-antigravity'`).get() as { value: any };
-      if (row && row.value) {
-        try {
-          const val = JSON.parse(row.value);
-          val.lastConversationId = conversationId;
-          db.prepare(`UPDATE ItemTable SET value = ? WHERE key = 'google.google-antigravity'`).run(JSON.stringify(val));
-        } catch {}
-      } else {
-        const val = { lastConversationId: conversationId };
-        db.prepare(`INSERT OR REPLACE INTO ItemTable (key, value) VALUES ('google.google-antigravity', ?)`).run(JSON.stringify(val));
-      }
+    if (upsertKvConversation(dbPath, conversationId)) {
       updated++;
-    } catch {
-      // file bloccato o non accessibile in questo istante
-    } finally {
-      try { db?.close(); } catch {}
     }
   }
 

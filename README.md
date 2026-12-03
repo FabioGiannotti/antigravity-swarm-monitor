@@ -63,6 +63,47 @@ The extension uses no stubs or mocks: it connects directly to the two official l
 
 ---
 
+## Build & packaging
+
+### Prerequisites
+
+- **Node.js** 20+ and **npm** (note: `node:sqlite` works natively on Node >= 22.5; older runtimes automatically fall back to the `sqlite3` CLI or `python` `sqlite3`).
+
+### Steps
+
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+2. Run TypeScript checks (extension host + webview):
+   ```bash
+   npm run typecheck
+   ```
+3. Run the unit test suite:
+   ```bash
+   npm test
+   ```
+4. Build the production bundles (`out/extension.js`, `out/webview/main.js`, `out/webview/styles.css`):
+   ```bash
+   npm run build
+   ```
+   For development watch mode or minified output:
+   ```bash
+   npm run watch
+   # or
+   node esbuild.js --minify
+   ```
+5. Create the `.vsix` package (`antigravity-swarm-monitor-<version>.vsix` in the project root):
+   ```bash
+   npm run package
+   ```
+   To build, package, and install directly into Antigravity IDE on Windows:
+   ```powershell
+   npm run install:antigravity
+   ```
+
+---
+
 ## Installation in Antigravity
 
 The extension can be installed directly into the Antigravity IDE extensions folder:
@@ -93,6 +134,7 @@ At startup or after restarting Antigravity you will find:
 | `Swarm Monitor: Refresh` | Forces an immediate refresh of all data |
 | `Swarm Monitor: Open swarm board...` | Copies the native Antigravity board link to the clipboard |
 | `Swarm Monitor: Doctor (diagnostics report)` | Writes a full diagnostics report to the Output Channel |
+| `Swarm Monitor: Export swarm report...` | Exports a selected swarm snapshot & steps to Markdown or JSON |
 
 ---
 

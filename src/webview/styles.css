@@ -527,7 +527,10 @@ details > summary::-webkit-details-marker { display: none; }
   flex-direction: column;
   gap: 6px;
 }
-.alerts-head { font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--st-error); }
+.alerts-head {
+  font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--st-error);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
 .alert {
   display: flex;
   align-items: center;
@@ -625,6 +628,20 @@ details > summary::-webkit-details-marker { display: none; }
   overflow-y: auto;
 }
 .diff-file { padding: 2px 8px 4px; color: var(--accent); border-bottom: 1px solid var(--border); font-weight: 600; }
+.diff-file-link {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  font: inherit;
+  cursor: pointer;
+}
+.diff-file-link:hover {
+  text-decoration: underline;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
 .diff-line { white-space: pre-wrap; word-break: break-word; padding: 0 8px; }
 .diff-plus { color: var(--st-done); background: color-mix(in srgb, var(--st-done) 8%, transparent); }
 .diff-minus { color: var(--st-error); background: color-mix(in srgb, var(--st-error) 8%, transparent); }
@@ -651,22 +668,59 @@ details > summary::-webkit-details-marker { display: none; }
 /* ── Topologia dello swarm ─────────────────────────── */
 .topo-card { overflow: hidden; }
 .topo-svg { width: 100%; height: auto; display: block; }
-.topo-base { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 4 4; }
-.topo-edge { fill: none; stroke-width: 2; stroke-linecap: round; }
+.topo-base { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 4 4; opacity: .7; }
+.topo-edge {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  pointer-events: stroke;
+  transition: stroke-width 150ms, opacity 150ms;
+}
+.topo-edge:hover { stroke-width: 3.4; }
+.topo-edge.edge-flowing {
+  stroke-dasharray: 6 4;
+  animation: topo-dash-flow 0.9s linear infinite;
+}
+@keyframes topo-dash-flow {
+  from { stroke-dashoffset: 20; }
+  to { stroke-dashoffset: 0; }
+}
 .edge-brief { stroke: var(--st-working); }
 .edge-done { stroke: var(--st-done); }
 .edge-message { stroke: var(--fg-faint); }
 .topo-arrow-brief { fill: var(--st-working); }
 .topo-arrow-done { fill: var(--st-done); }
 .topo-arrow-message { fill: var(--fg-faint); }
-.topo-edge-count { fill: var(--fg-dim); font-size: 10px; text-anchor: middle; }
+.topo-edge-badge { pointer-events: none; }
+.topo-edge-pill {
+  fill: var(--bg-elevated);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.topo-edge-pill.edge-pill-brief { stroke: color-mix(in srgb, var(--st-working) 60%, var(--border-strong)); }
+.topo-edge-pill.edge-pill-done { stroke: color-mix(in srgb, var(--st-done) 60%, var(--border-strong)); }
+.topo-edge-count { fill: var(--fg-dim); font-size: 9.5px; font-weight: 600; text-anchor: middle; }
 .topo-empty { fill: var(--fg-faint); font-size: 12px; }
 
 .topo-node .node-circle {
   fill: color-mix(in srgb, var(--st-waiting) 55%, var(--bg-elevated));
   stroke: var(--st-waiting);
   stroke-width: 1.5;
-  transition: fill 200ms, stroke 200ms;
+  transition: fill 200ms, stroke 200ms, stroke-width 150ms, filter 150ms;
+}
+.topo-node .coord-ring {
+  fill: none;
+  stroke: var(--st-working);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 2;
+  opacity: .85;
+  pointer-events: none;
+}
+.topo-node .coord-crown {
+  fill: var(--st-working);
+  stroke: var(--bg-elevated);
+  stroke-width: 0.8;
+  pointer-events: none;
 }
 .topo-node.state-working .node-circle { fill: color-mix(in srgb, var(--st-working) 55%, var(--bg-elevated)); stroke: var(--st-working); }
 .topo-node.state-done .node-circle { fill: color-mix(in srgb, var(--st-done) 55%, var(--bg-elevated)); stroke: var(--st-done); }
@@ -682,7 +736,12 @@ details > summary::-webkit-details-marker { display: none; }
 }
 .topo-node .node-initials { fill: var(--bg); font-size: 11px; font-weight: 700; pointer-events: none; }
 .topo-node .node-label { fill: var(--fg-dim); font-size: 10.5px; pointer-events: none; }
-.topo-node:not(.ghost):hover .node-circle { stroke-width: 3; }
+.topo-node.is-coord .node-label { fill: var(--fg); font-weight: 600; }
+.topo-node .node-sublabel { fill: var(--fg-faint); font-size: 9px; pointer-events: none; }
+.topo-node .topo-unread-bg { fill: var(--st-error); stroke: var(--bg-elevated); stroke-width: 1.5; }
+.topo-node .topo-unread-text { fill: #fff; font-size: 9px; font-weight: 700; text-anchor: middle; pointer-events: none; }
+.topo-node:not(.ghost):hover .node-circle { stroke-width: 3; filter: brightness(1.12); }
+.topo-node:not(.ghost):hover .node-label { fill: var(--fg); }
 
 .topo-legend {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
@@ -693,3 +752,135 @@ details > summary::-webkit-details-marker { display: none; }
 .swatch-brief { background: var(--st-working); }
 .swatch-done { background: var(--st-done); }
 .swatch-message { background: var(--fg-faint); }
+
+/* ── Timeline / Gantt ───────────────────────────────── */
+.tl-card { overflow: hidden; }
+.tl-summary {
+  font-size: 11px;
+  color: var(--fg-dim);
+  padding: 2px 2px 6px;
+  font-family: var(--mono);
+}
+.tl-svg { width: 100%; height: auto; display: block; }
+.tl-empty { fill: var(--fg-faint); font-size: 12px; }
+.tl-axis-line { stroke: var(--border-strong); stroke-width: 1; }
+.tl-grid-line { stroke: var(--border); stroke-width: 1; stroke-dasharray: 2 3; }
+.tl-axis-label { fill: var(--fg-faint); font-size: 9.5px; font-family: var(--mono); }
+
+.tl-lane-bg { fill: transparent; transition: fill 140ms; }
+.tl-lane-bg.alt { fill: color-mix(in srgb, var(--fg) 3%, transparent); }
+.tl-lane.is-bottleneck .tl-lane-bg {
+  fill: color-mix(in srgb, var(--st-blocked) 9%, transparent);
+}
+.tl-lane:hover .tl-lane-bg {
+  fill: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.tl-lane-name { fill: var(--fg); font-size: 11px; font-weight: 600; }
+.tl-lane-sub { fill: var(--fg-faint); font-size: 9.5px; font-family: var(--mono); }
+.tl-lane-sub.bottleneck { fill: var(--st-blocked); font-weight: 600; }
+
+.tl-exec-bar {
+  fill: color-mix(in srgb, var(--st-waiting) 55%, var(--bg-elevated));
+  stroke: var(--st-waiting);
+  stroke-width: 1;
+}
+.tl-exec-bar.state-working {
+  fill: color-mix(in srgb, var(--st-working) 55%, var(--bg-elevated));
+  stroke: var(--st-working);
+}
+.tl-exec-bar.state-done {
+  fill: color-mix(in srgb, var(--st-done) 55%, var(--bg-elevated));
+  stroke: var(--st-done);
+}
+.tl-exec-bar.state-blocked {
+  fill: color-mix(in srgb, var(--st-blocked) 55%, var(--bg-elevated));
+  stroke: var(--st-blocked);
+}
+.tl-exec-bar.state-error {
+  fill: color-mix(in srgb, var(--st-error) 55%, var(--bg-elevated));
+  stroke: var(--st-error);
+}
+.tl-exec-bar.state-killed,
+.tl-exec-bar.state-stopped {
+  fill: color-mix(in srgb, var(--st-killed) 45%, var(--bg-elevated));
+  stroke: var(--st-killed);
+  opacity: 0.65;
+}
+
+.tl-wait-seg {
+  fill: color-mix(in srgb, var(--st-waiting) 38%, transparent);
+  stroke: var(--fg-faint);
+  stroke-width: 0.75;
+  stroke-dasharray: 2 2;
+}
+.tl-wait-seg.kind-blocked {
+  fill: color-mix(in srgb, var(--st-blocked) 45%, transparent);
+  stroke: var(--st-blocked);
+}
+.tl-wait-seg.kind-unread {
+  fill: color-mix(in srgb, var(--st-stalled) 42%, transparent);
+  stroke: var(--st-stalled);
+}
+
+.tl-task-bar { fill: var(--accent); opacity: 0.85; }
+.tl-task-bar.status-done { fill: var(--st-done); }
+.tl-task-bar.status-blocked { fill: var(--st-blocked); }
+.tl-task-bar.status-error { fill: var(--st-error); }
+
+.tl-bottleneck-ring {
+  fill: none;
+  stroke: var(--st-blocked);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 2;
+}
+
+.swatch-tl-working { background: var(--st-working); }
+.swatch-tl-done { background: var(--st-done); }
+.swatch-tl-wait { background: var(--st-waiting); border: 1px dashed var(--fg-faint); }
+.swatch-tl-task { background: var(--accent); }
+.swatch-tl-bottleneck { background: var(--st-blocked); }
+
+/* ── Filter bars (Live steps & Activity) ───────────── */
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.filter-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.filter-chip {
+  background: transparent;
+  color: var(--fg-dim);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: background 120ms, color 120ms, border-color 120ms;
+}
+.filter-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--fg);
+}
+.filter-chip.active {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--fg);
+  border-color: var(--accent);
+}
+.filter-input-sm {
+  flex: 1 1 150px;
+  min-width: 120px;
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.filter-count {
+  font-size: 10.5px;
+  white-space: nowrap;
+}

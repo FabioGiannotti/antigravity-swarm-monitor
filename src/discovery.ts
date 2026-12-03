@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { readKvRows } from './sqliteBridge';
 
 /**
  * Scopre l'installazione Antigravity attiva leggendo i file hub del daemon
@@ -199,37 +200,14 @@ export const TOKEN_KEY_PATTERNS = [
 
 /** Legge stringhe "token-like" da un database KV SQLite (state.vscdb). */
 export function readTokensFromKvDb(dbPath: string): string[] {
-  let DatabaseSync: any;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    DatabaseSync = require('node:sqlite').DatabaseSync;
-  } catch {
-    return [];
-  }
   const tokens: string[] = [];
-  let db: any;
-  try {
-    db = new DatabaseSync(dbPath, { readOnly: true });
-    const rows = db.prepare('SELECT key, value FROM ItemTable').all() as Array<{ key: string; value: any }>;
-    for (const row of rows) {
-      const key = String(row.key || '');
-      if (!TOKEN_KEY_PATTERNS.some((re) => re.test(key))) continue;
-      let value = row.value;
-      if (value && typeof value === 'object' && value.type === 'Buffer' && Array.isArray(value.data)) {
-        value = Buffer.from(value.data).toString('utf8');
-      }
-      if (typeof value !== 'string') continue;
-      const matches = value.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi);
-      if (matches) tokens.push(...matches);
-    }
-  } catch {
-    // db bloccato o schema diverso
-  } finally {
-    try {
-      db?.close();
-    } catch {
-      /* noop */
-    }
+  for (const row of readKvRows(dbPath)) {
+    const key = String(row.key || '');
+    if (!TOKEN_KEY_PATTERNS.some((re) => re.test(key))) continue;
+    const value = row.value;
+    if (typeof value !== 'string') continue;
+    const matches = value.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi);
+    if (matches) tokens.push(...matches);
   }
   return [...new Set(tokens)];
 }

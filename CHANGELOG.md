@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.5
+
+- **Timeline / Gantt tab**: added pure `src/timeline.ts` (`buildTimelineData`) and a lightweight SVG Gantt chart (`timelineView`, `buildTimelineSvg`) in the new **Timeline** tab (`src/webview/main.ts`, `src/webview/styles.css`, `src/i18n.ts`), showing parallel coordinator and worker execution spans (`startedAt`/`elapsedMs`), task spans (`createdAt`/`doneAt`), board-wait/idle segments, bottleneck highlights, and click-to-open agent details.
+- **Swarm Topology graphical upgrade**: upgraded `buildTopologySvg` with adaptive multi-row layout for > 6 workers/ghosts and dynamic `viewBox`, node drop shadows, Coordinator double-ring + crown styling, `unread` count badges, `state · duration` sub-labels, asymmetric Bezier edges with `×n` pill badges at true curve midpoints, animated dash flow on active `brief` edges, hover highlights, and `<title>` tooltips.
+- **Tests**: +6 tests in `test/timeline.test.ts` covering timeline bounds, parallel lanes, task spans, board-wait segments, and bottleneck detection (79 tests total).
+- **Security (`minimatch`)**: added `"overrides": { "minimatch": ">=11.0.8" }` in `package.json` (resolved to `11.0.10` in `package-lock.json`) to patch transitive Dependabot alerts via `@vscode/vsce`.
+- **Security (`esbuild`)**: upgraded `esbuild` devDependency to `^0.25.0` in `package.json` (resolved to `0.25.12` in `package-lock.json`) to patch Dependabot alert (`0` vulnerabilities in `npm audit`).
+
+## 0.1.4
+
+- **Portable SQLite fallback**: added `sqliteBridge` (`node:sqlite` -> `sqlite3` CLI -> `python` `sqlite3` stdlib) so "Open conversation" and sidecar token discovery keep working on runtimes older than Node 22.5; `Swarm Monitor: Doctor` now reports the active SQLite backend.
+- **Swarm report export (JSON / Markdown)**: new `Swarm Monitor: Export swarm report...` (`swarmMonitor.exportReport`) command and **Export report** button in the swarm header to export a full JSON snapshot or a readable Markdown post-mortem report (including alerts, tasks, activity, and recent member steps).
+- **Live steps & Activity feed filters**: added type filter chips and live text search (`All`, `Commands`, `Edits`, `Errors` inside the Live steps drawer; `All`, `Board`, `Tools`, `Planner`, `Errors` in the Activity tab) while preserving input focus across refreshes.
+- **Retry / Re-brief for failed workers**: added a **Retry / Re-brief** button on worker cards in `error` or `stopped` state that prefills `@coordinator` in the board input with the worker's original brief for quick reassignment.
+- **Batch swarm & worker actions**: added **Stop active workers** (stops workers while keeping the coordinator alive, also surfaced in the alerts banner) and **Clean terminated workers** / global **Clean terminated** actions to remove finished conversations from disk and database.
+- **Worker Git diff viewer**: added a **View diff** button on worker cards with a branch/workspace, backed by a native `swarm-git` document provider (`vscode.diff`), to inspect changes between the base branch and the isolated worker branch/worktree.
+- **Click-to-open files from Live steps**: modified file headers (`.diff-file`) inside the Live steps drawer are now clickable buttons that open the target file in VS Code directly at the first changed hunk line.
+- **Watcher sync fix**: `SwarmWatcher.sync()` now drops stale targets before adding new ones so slots at `maxTargets` (60) are freed immediately instead of waiting for the next poll cycle.
+- **Package metadata & docs**: added `author`, `repository`, and `bugs` fields to `package.json`, removed `--allow-missing-repository` from `package.json` and `scripts/install.ps1`, and updated `README.md` with build/packaging steps and the `Export swarm report` command.
+- **Tests**: +21 tests covering SQLite fallback (`node:sqlite` and `python`), JSON/Markdown report generation, step/activity filters, re-brief drafts, batch action helpers, Git diff resolution/file path lookup, and watcher `maxTargets` slot reuse (73 tests total).
+
 ## 0.1.3
 
 - **Realtime file watcher (push + adaptive polling)**: targeted `fs.watch` on every swarm's `board.jsonl`, `members.json`, `steps/` and `logs/` (plus the daemon `hub_*.json` files) now triggers an instant re-render (250 ms debounce); periodic polling remains only as a safety heartbeat and for language-server sync.

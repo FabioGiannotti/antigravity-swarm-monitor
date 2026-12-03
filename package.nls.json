@@ -6,6 +6,7 @@
   "swarmMonitor.command.refresh": "Refresh",
   "swarmMonitor.command.openBoard": "Open swarm board...",
   "swarmMonitor.command.doctor": "Doctor (diagnostics report)",
+  "swarmMonitor.command.exportReport": "Export swarm report...",
   "swarmMonitor.config.pollInterval": "Polling interval in milliseconds (minimum 1500).",
   "swarmMonitor.config.showIdleSwarms": "Also show inactive / finished swarms.",
   "swarmMonitor.config.maxHistoryItems": "Maximum number of events shown in the History tab.",
