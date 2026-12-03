@@ -154,11 +154,11 @@
     "install:antigravity": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1"
   },
   "devDependencies": {
-    "@types/node": "^20.14.10",
-    "@types/vscode": "~1.85.0",
+    "@types/node": "^26.6.11",
+    "@types/vscode": "~1.146.0",
     "@vscode/vsce": "^4.1.1",
-    "esbuild": "^0.25.0",
-    "typescript": "^5.5.4"
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
   },
   "overrides": {
     "minimatch": ">=11.0.8"
