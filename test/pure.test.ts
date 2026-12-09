@@ -9,17 +9,38 @@ import {
   stepKey,
   toolDescription,
 } from '../src/dataCollector';
-import { collectorStrings, resolveLang } from '../src/i18n';
+import { collectorStrings, langToLocale, resolveLang } from '../src/i18n';
 import type { TaskView } from '../src/model';
 import type { BoardMessage } from '../src/swarmStore';
 
 const en = collectorStrings('en');
 
-test('resolveLang maps locales to it/en', () => {
+test('resolveLang maps locales to it/en/es/fr/de', () => {
   assert.equal(resolveLang('it-IT'), 'it');
   assert.equal(resolveLang('italiano'), 'it');
+  assert.equal(resolveLang('es-ES'), 'es');
+  assert.equal(resolveLang('fr-FR'), 'fr');
+  assert.equal(resolveLang('de-DE'), 'de');
   assert.equal(resolveLang('en-US'), 'en');
+  assert.equal(resolveLang('pt-BR'), 'en');
   assert.equal(resolveLang(undefined), 'en');
+});
+
+test('langToLocale returns BCP 47 tag for all 5 languages', () => {
+  assert.equal(langToLocale('it'), 'it-IT');
+  assert.equal(langToLocale('es-MX'), 'es-ES');
+  assert.equal(langToLocale('fr'), 'fr-FR');
+  assert.equal(langToLocale('de-AT'), 'de-DE');
+  assert.equal(langToLocale('en'), 'en-US');
+  assert.equal(langToLocale(undefined), 'en-US');
+});
+
+test('collectorStrings returns localized strings for all 5 languages', () => {
+  for (const lang of ['en', 'it', 'es', 'fr', 'de'] as const) {
+    const s = collectorStrings(lang);
+    assert.ok(s.unspecifiedGoal.length > 0);
+    assert.ok(s.reading('foo.ts').includes('foo.ts'));
+  }
 });
 
 test('briefTitle extracts the Obiettivo label', () => {

@@ -1,0 +1,17 @@
+{
+  "swarmMonitor.package.description": "Panel de control para los swarms activos de Antigravity: agentes, progreso, estado, historial y mensajes de la board.",
+  "swarmMonitor.view.dashboard": "Panel de control",
+  "swarmMonitor.viewsWelcome.contents": "No hay ningún panel cargado. Inicia un swarm en Antigravity y aparecerá aquí.",
+  "swarmMonitor.command.openPanel": "Abrir panel (editor)",
+  "swarmMonitor.command.refresh": "Actualizar",
+  "swarmMonitor.command.openBoard": "Abrir board del swarm...",
+  "swarmMonitor.command.doctor": "Doctor (informe de diagnóstico)",
+  "swarmMonitor.command.exportReport": "Exportar informe del swarm...",
+  "swarmMonitor.config.language": "Idioma de la interfaz (auto = idioma de VS Code, it = Italiano, en = English, es = Español, fr = Français, de = Deutsch).",
+  "swarmMonitor.config.pollInterval": "Intervalo de sondeo en milisegundos (mínimo 1500).",
+  "swarmMonitor.config.showIdleSwarms": "Mostrar también swarms inactivos o completados.",
+  "swarmMonitor.config.maxHistoryItems": "Número máximo de eventos mostrados en la pestaña Historial.",
+  "swarmMonitor.config.notifyOn": "Estados del swarm que activan notificación (error, stalled, done). Array vacío = sin notificaciones.",
+  "swarmMonitor.config.geminiHome": "Ruta opcional al directorio home de Antigravity (por ejemplo C:\\Users\\me\\.gemini). Vacío = detección automática.",
+  "swarmMonitor.config.openConversationCommands": "IDs de comandos (en orden de prioridad) para abrir una conversación de Antigravity. Vacío = detección automática."
+}

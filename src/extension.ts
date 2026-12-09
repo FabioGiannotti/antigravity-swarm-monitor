@@ -21,6 +21,7 @@ import {
   logsDir,
   markMemberKilledOnDisk,
   stepsDir,
+  SwarmDirData,
   switchAntigravityActiveConversation,
 } from './swarmStore';
 import { SwarmWatcher, WatchTarget } from './watcher';
@@ -72,10 +73,32 @@ export function activate(context: vscode.ExtensionContext) {
     };
   };
 
+  const readConfig = () => {
+    const cfg = vscode.workspace.getConfiguration('swarmMonitor');
+    const language = String(cfg.get('language') || 'auto');
+    const locale = language === 'auto' ? vscode.env.language : language;
+    const pollInterval = Math.max(1500, Number(cfg.get('pollInterval')) || 3000);
+    const showIdleSwarms = cfg.get<boolean>('showIdleSwarms', true);
+    const maxHistoryItems = Math.max(10, Number(cfg.get('maxHistoryItems')) || 200);
+    const notifyOn = (cfg.get<string[]>('notifyOn') ?? []).filter(Boolean);
+    const geminiHome = cfg.get<string>('geminiHome') || '';
+    const openConversationCommands = (cfg.get<string[]>('openConversationCommands') ?? []).filter(Boolean);
+    return {
+      language,
+      pollInterval,
+      showIdleSwarms,
+      maxHistoryItems,
+      notifyOn,
+      geminiHome,
+      openConversationCommands,
+      locale,
+    };
+  };
+
   const html = (webview: vscode.Webview, kind: 'sidebar' | 'panel') => {
     const { script, style } = webviewUris(webview);
     const nonce = randomNonce();
-    const lang = resolveLang(vscode.env.language);
+    const lang = resolveLang(readConfig().locale);
     const s = WEBVIEW_STRINGS[lang];
     return `<!DOCTYPE html>
 <html lang="${lang}">
@@ -105,20 +128,10 @@ export function activate(context: vscode.ExtensionContext) {
 </html>`;
   };
 
-  const readConfig = () => {
-    const cfg = vscode.workspace.getConfiguration('swarmMonitor');
-    return {
-      pollInterval: Math.max(1500, Number(cfg.get('pollInterval')) || 3000),
-      showIdleSwarms: cfg.get<boolean>('showIdleSwarms', true),
-      maxHistoryItems: Math.max(10, Number(cfg.get('maxHistoryItems')) || 200),
-      notifyOn: (cfg.get<string[]>('notifyOn') ?? []).filter(Boolean),
-      locale: vscode.env.language,
-    };
-  };
-
   const snapshotHash = (snapshot: Snapshot): string => {
     let hash = 5381;
-    const data = JSON.stringify(snapshot);
+    const { generatedAt: _, ...rest } = snapshot;
+    const data = JSON.stringify(rest);
     for (let i = 0; i < data.length; i++) {
       hash = ((hash << 5) + hash + data.charCodeAt(i)) | 0;
     }
@@ -187,6 +200,15 @@ export function activate(context: vscode.ExtensionContext) {
         showIdleSwarms: opts.showIdleSwarms,
         maxHistoryItems: opts.maxHistoryItems,
         locale: opts.locale,
+        settings: {
+          language: opts.language,
+          pollInterval: opts.pollInterval,
+          showIdleSwarms: opts.showIdleSwarms,
+          maxHistoryItems: opts.maxHistoryItems,
+          notifyOn: opts.notifyOn,
+          geminiHome: opts.geminiHome,
+          openConversationCommands: opts.openConversationCommands,
+        },
       });
       lastSnapshot = snapshot;
       notifyOnStatusChange(snapshot, opts.notifyOn);
@@ -246,11 +268,34 @@ export function activate(context: vscode.ExtensionContext) {
   const syncWatcher = async () => {
     try {
       const targets: WatchTarget[] = [];
+      const swarmMap = new Map<string, SwarmDirData>();
       for (const d of collector.lastSwarmDirs) {
+        swarmMap.set(d.conversationId, d);
         const short = d.conversationId.slice(0, 8);
         targets.push({ dir: d.swarmDir, label: `swarm:${short}` });
-        targets.push({ dir: stepsDir(d.brainDir, d.conversationId), label: `steps:${short}` });
-        targets.push({ dir: logsDir(d.brainDir, d.conversationId), label: `logs:${short}` });
+        const sDir = stepsDir(d.brainDir, d.conversationId);
+        if (fs.existsSync(sDir)) targets.push({ dir: sDir, label: `steps:${short}` });
+        const lDir = logsDir(d.brainDir, d.conversationId);
+        if (fs.existsSync(lDir)) targets.push({ dir: lDir, label: `logs:${short}` });
+      }
+      if (lastSnapshot) {
+        for (const s of lastSnapshot.swarms) {
+          const d = swarmMap.get(s.id);
+          if (!d) continue;
+          for (const m of s.members) {
+            if (m.conversationId && m.conversationId !== s.id) {
+              const shortW = m.conversationId.slice(0, 8);
+              const workerSteps = stepsDir(d.brainDir, m.conversationId);
+              if (fs.existsSync(workerSteps)) {
+                targets.push({ dir: workerSteps, label: `steps:${m.name}:${shortW}` });
+              }
+              const workerLogs = logsDir(d.brainDir, m.conversationId);
+              if (fs.existsSync(workerLogs)) {
+                targets.push({ dir: workerLogs, label: `logs:${m.name}:${shortW}` });
+              }
+            }
+          }
+        }
       }
       for (const p of await listProductDirs()) {
         const daemon = path.join(p.dir, 'daemon');
@@ -592,7 +637,7 @@ export function activate(context: vscode.ExtensionContext) {
           await vscode.env.clipboard.writeText(msg.text);
           break;
         case 'loadSteps': {
-          const steps = await collector.memberSteps(msg.swarmId, msg.conversationId, { limit: 40, locale: vscode.env.language });
+          const steps = await collector.memberSteps(msg.swarmId, msg.conversationId, { limit: 40, locale: readConfig().locale });
           const targets = [panel?.webview, view?.webview].filter(Boolean) as vscode.Webview[];
           for (const t of targets) {
             t.postMessage({
@@ -769,6 +814,41 @@ export function activate(context: vscode.ExtensionContext) {
           await vscode.window.showTextDocument(doc, msg.line && msg.line > 0 ? { selection: new vscode.Range(line, 0, line, 0) } : undefined);
           break;
         }
+        case 'updateConfig': {
+          const allowed = new Set([
+            'language',
+            'pollInterval',
+            'showIdleSwarms',
+            'maxHistoryItems',
+            'notifyOn',
+            'geminiHome',
+            'openConversationCommands',
+          ]);
+          if (!allowed.has(msg.key)) return;
+          const cfg = vscode.workspace.getConfiguration('swarmMonitor');
+          await cfg.update(msg.key, msg.value, vscode.ConfigurationTarget.Global);
+          if (msg.key === 'geminiHome') {
+            applyGeminiHome();
+            collector.clearCaches();
+          } else if (msg.key === 'language') {
+            collector.clearCaches();
+          }
+          sendToast('info', vscode.l10n.t('Setting "{0}" updated.', msg.key));
+          await render(true);
+          break;
+        }
+        case 'runDoctor': {
+          const cfg = vscode.workspace.getConfiguration('swarmMonitor');
+          await runDoctor({
+            output,
+            locale: readConfig().locale,
+            collector,
+            watcher,
+            extensionVersion: (context.extension?.packageJSON?.version as string) || 'dev',
+            geminiHomeOverride: cfg.get<string>('geminiHome') || null,
+          });
+          break;
+        }
         default:
           break;
       }
@@ -824,8 +904,12 @@ export function activate(context: vscode.ExtensionContext) {
       });
       panel.webview.html = html(panel.webview, 'panel');
       const msgSub = wireWebview(panel.webview);
+      const visSub = panel.onDidChangeViewState(() => {
+        if (panel?.visible) void render(true);
+      });
       panel.onDidDispose(() => {
         msgSub.dispose();
+        visSub.dispose();
         panel = undefined;
       });
       void render(true);
@@ -835,7 +919,7 @@ export function activate(context: vscode.ExtensionContext) {
       const cfg = vscode.workspace.getConfiguration('swarmMonitor');
       void runDoctor({
         output,
-        locale: vscode.env.language,
+        locale: readConfig().locale,
         collector,
         watcher,
         extensionVersion: (context.extension?.packageJSON?.version as string) || 'dev',
@@ -913,7 +997,7 @@ export function activate(context: vscode.ExtensionContext) {
       membersWithConv.map(async (m) => {
         const steps = await collector.memberSteps(swarm!.id, m.conversationId!, {
           limit: 40,
-          locale: vscode.env.language,
+          locale: readConfig().locale,
         });
         return { name: m.name, steps };
       }),
@@ -951,7 +1035,16 @@ export function activate(context: vscode.ExtensionContext) {
         collector.clearCaches();
         void render(true);
       }
-      if (e.affectsConfiguration('swarmMonitor.showIdleSwarms') || e.affectsConfiguration('swarmMonitor.maxHistoryItems')) {
+      if (e.affectsConfiguration('swarmMonitor.language')) {
+        collector.clearCaches();
+        void render(true);
+      }
+      if (
+        e.affectsConfiguration('swarmMonitor.showIdleSwarms') ||
+        e.affectsConfiguration('swarmMonitor.maxHistoryItems') ||
+        e.affectsConfiguration('swarmMonitor.notifyOn') ||
+        e.affectsConfiguration('swarmMonitor.openConversationCommands')
+      ) {
         void render(true);
       }
     }),
