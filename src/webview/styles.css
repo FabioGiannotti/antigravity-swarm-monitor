@@ -884,3 +884,71 @@ details > summary::-webkit-details-marker { display: none; }
   font-size: 10.5px;
   white-space: nowrap;
 }
+
+/* ── Settings ───────────────────────────────────────── */
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.settings-row:last-child {
+  border-bottom: none;
+}
+.settings-label {
+  flex: 1 1 200px;
+  min-width: 160px;
+}
+.settings-label-text {
+  font-size: 12px;
+  font-weight: 500;
+}
+.settings-sub {
+  font-size: 10.5px;
+  margin-top: 2px;
+}
+.settings-control {
+  flex: 0 1 260px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+.settings-input {
+  width: 100%;
+  min-width: 160px;
+}
+.settings-checkbox {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.settings-checks {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.settings-check-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.settings-actions {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}

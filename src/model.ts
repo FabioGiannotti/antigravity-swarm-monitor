@@ -180,6 +180,16 @@ export interface ModelOption {
   resetTime?: string;
 }
 
+export interface SwarmSettings {
+  language: string;
+  pollInterval: number;
+  showIdleSwarms: boolean;
+  maxHistoryItems: number;
+  notifyOn: string[];
+  geminiHome?: string;
+  openConversationCommands?: string[];
+}
+
 export interface Snapshot {
   generatedAt: string;
   locale?: string;
@@ -189,6 +199,7 @@ export interface Snapshot {
   history: HistoryItem[];
   models: ModelOption[];
   warnings: string[];
+  settings?: SwarmSettings;
 }
 
 export type HostMessage =
@@ -221,4 +232,6 @@ export type WebviewMessage =
   | { type: 'cleanupTerminatedWorkers'; swarmId: string; conversationIds: string[] }
   | { type: 'cleanupTerminatedGlobal' }
   | { type: 'viewWorkerDiff'; swarmId: string; agentName: string; branch?: string; baseBranch?: string; workspace?: string }
-  | { type: 'openFile'; path: string; workspace?: string; line?: number };
+  | { type: 'openFile'; path: string; workspace?: string; line?: number }
+  | { type: 'updateConfig'; key: string; value: any }
+  | { type: 'runDoctor' };

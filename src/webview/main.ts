@@ -6,7 +6,7 @@ import {
 } from '../batchActions';
 import { buildRebriefDraft } from '../boardDraft';
 import { extractFirstDiffLine, filterActivity, filterSteps, type ActivityFilterKind, type StepFilterKind } from '../filters';
-import { resolveLang, WEBVIEW_STRINGS } from '../i18n';
+import { langToLocale, resolveLang, WEBVIEW_STRINGS } from '../i18n';
 import { buildTimelineData, type TimelineData } from '../timeline';
 import type {
   ActivityEvent,
@@ -32,7 +32,7 @@ const badge = document.getElementById('ls-badge') as HTMLElement;
 
 let snapshot: Snapshot | null = null;
 let selectedSwarmId: string | null = null;
-let activeTab: 'overview' | 'agents' | 'topology' | 'timeline' | 'activity' | 'history' | 'models' = 'overview';
+let activeTab: 'overview' | 'agents' | 'topology' | 'timeline' | 'activity' | 'history' | 'models' | 'settings' = 'overview';
 let filterText = '';
 let boardDraft = '';
 const stepFilters = new Map<string, { kind: StepFilterKind; query: string }>();
@@ -50,7 +50,7 @@ function S() {
 }
 
 function dateLocale(): string {
-  return resolveLang(snapshot?.locale || document.documentElement.lang) === 'it' ? 'it-IT' : 'en-US';
+  return langToLocale(snapshot?.locale || document.documentElement.lang);
 }
 
 // ── utilities ────────────────────────────────────────
@@ -981,6 +981,7 @@ function tabsBar(): HTMLElement {
     ['activity', sObj.tabActivity, currentSwarm()?.activity.length ?? 0],
     ['history', sObj.tabHistory, snapshot?.history.length ?? 0],
     ['models', sObj.tabModels, snapshot?.models.length ?? 0],
+    ['settings', sObj.tabSettings, null],
   ];
   const bar = h('div', { class: 'tabbar', role: 'tablist' });
   for (const [id, label, count] of tabs) {
@@ -1123,6 +1124,168 @@ function modelsView(): HTMLElement {
   }
   if (!models.length) list.appendChild(h('div', { class: 'empty' }, `<div>${esc(sObj.modelQuotaUnavailable)}</div>`));
   card.appendChild(list);
+  return card;
+}
+
+function settingsView(): HTMLElement {
+  const sObj = S();
+  const cfg = snapshot?.settings || {
+    language: 'auto',
+    pollInterval: 3000,
+    showIdleSwarms: true,
+    maxHistoryItems: 200,
+    notifyOn: ['error', 'stalled'],
+    geminiHome: '',
+    openConversationCommands: [],
+  };
+
+  const card = h('div', { class: 'card' });
+  const head = h('div', { class: 'card-head' });
+  head.appendChild(h('h2', {}, esc(sObj.settingsTitle)));
+  head.appendChild(h('span', { class: 'faint' }, esc(sObj.settingsHint)));
+  card.appendChild(head);
+
+  const form = h('div', { class: 'settings-form' });
+
+  const makeRow = (label: string, control: HTMLElement, sub?: string) => {
+    const row = h('div', { class: 'settings-row' });
+    const left = h('div', { class: 'settings-label' });
+    left.appendChild(h('div', { class: 'settings-label-text' }, esc(label)));
+    if (sub) left.appendChild(h('div', { class: 'faint settings-sub' }, esc(sub)));
+    row.appendChild(left);
+    const right = h('div', { class: 'settings-control' });
+    right.appendChild(control);
+    row.appendChild(right);
+    form.appendChild(row);
+  };
+
+  // Language
+  const langSelect = h('select', { class: 'input settings-input', 'aria-label': sObj.settingsLanguage }) as HTMLSelectElement;
+  const langOptions: Array<[string, string]> = [
+    ['auto', sObj.settingsLanguageAuto],
+    ['it', 'Italiano'],
+    ['en', 'English'],
+    ['es', 'Español'],
+    ['fr', 'Français'],
+    ['de', 'Deutsch'],
+  ];
+  for (const [val, text] of langOptions) {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = text;
+    if ((cfg.language || 'auto') === val) opt.selected = true;
+    langSelect.appendChild(opt);
+  }
+  langSelect.addEventListener('change', () => {
+    post({ type: 'updateConfig', key: 'language', value: langSelect.value });
+  });
+  makeRow(sObj.settingsLanguage, langSelect, sObj.settingsEffectiveLanguage(resolveLang(snapshot?.locale)));
+
+  // Poll interval
+  const pollInput = h('input', {
+    type: 'number',
+    class: 'input settings-input',
+    min: '1500',
+    step: '500',
+    'aria-label': sObj.settingsPollInterval,
+  }) as HTMLInputElement;
+  pollInput.value = String(cfg.pollInterval ?? 3000);
+  pollInput.addEventListener('change', () => {
+    const val = Math.max(1500, Number(pollInput.value) || 3000);
+    pollInput.value = String(val);
+    post({ type: 'updateConfig', key: 'pollInterval', value: val });
+  });
+  makeRow(sObj.settingsPollInterval, pollInput);
+
+  // Show idle swarms
+  const idleCheck = h('input', {
+    type: 'checkbox',
+    class: 'settings-checkbox',
+    'aria-label': sObj.settingsShowIdleSwarms,
+  }) as HTMLInputElement;
+  idleCheck.checked = cfg.showIdleSwarms !== false;
+  idleCheck.addEventListener('change', () => {
+    post({ type: 'updateConfig', key: 'showIdleSwarms', value: idleCheck.checked });
+  });
+  makeRow(sObj.settingsShowIdleSwarms, idleCheck);
+
+  // Max history items
+  const histInput = h('input', {
+    type: 'number',
+    class: 'input settings-input',
+    min: '10',
+    max: '2000',
+    step: '10',
+    'aria-label': sObj.settingsMaxHistoryItems,
+  }) as HTMLInputElement;
+  histInput.value = String(cfg.maxHistoryItems ?? 200);
+  histInput.addEventListener('change', () => {
+    const val = Math.max(10, Math.min(2000, Number(histInput.value) || 200));
+    histInput.value = String(val);
+    post({ type: 'updateConfig', key: 'maxHistoryItems', value: val });
+  });
+  makeRow(sObj.settingsMaxHistoryItems, histInput);
+
+  // Notify on
+  const notifyWrap = h('div', { class: 'settings-checks' });
+  const notifyChoices: Array<[string, string]> = [
+    ['error', sObj.settingsNotifyError],
+    ['stalled', sObj.settingsNotifyStalled],
+    ['done', sObj.settingsNotifyDone],
+  ];
+  const currentNotify = new Set(cfg.notifyOn || []);
+  const notifyBoxes: Array<{ key: string; el: HTMLInputElement }> = [];
+  for (const [key, label] of notifyChoices) {
+    const lbl = h('label', { class: 'settings-check-item' });
+    const cb = h('input', { type: 'checkbox' }) as HTMLInputElement;
+    cb.checked = currentNotify.has(key);
+    cb.addEventListener('change', () => {
+      const next = notifyBoxes.filter((b) => b.el.checked).map((b) => b.key);
+      post({ type: 'updateConfig', key: 'notifyOn', value: next });
+    });
+    notifyBoxes.push({ key, el: cb });
+    lbl.appendChild(cb);
+    lbl.appendChild(document.createTextNode(label));
+    notifyWrap.appendChild(lbl);
+  }
+  makeRow(sObj.settingsNotifyOn, notifyWrap);
+
+  // Gemini home
+  const homeInput = h('input', {
+    type: 'text',
+    class: 'input settings-input',
+    placeholder: sObj.settingsGeminiHomePlaceholder,
+    'aria-label': sObj.settingsGeminiHome,
+  }) as HTMLInputElement;
+  homeInput.value = cfg.geminiHome || '';
+  homeInput.addEventListener('change', () => {
+    post({ type: 'updateConfig', key: 'geminiHome', value: homeInput.value.trim() });
+  });
+  makeRow(sObj.settingsGeminiHome, homeInput);
+
+  // Open conversation commands
+  const cmdsInput = h('input', {
+    type: 'text',
+    class: 'input settings-input',
+    placeholder: sObj.settingsOpenConversationCommandsPlaceholder,
+    'aria-label': sObj.settingsOpenConversationCommands,
+  }) as HTMLInputElement;
+  cmdsInput.value = (cfg.openConversationCommands || []).join(', ');
+  cmdsInput.addEventListener('change', () => {
+    const next = cmdsInput.value
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    post({ type: 'updateConfig', key: 'openConversationCommands', value: next });
+  });
+  makeRow(sObj.settingsOpenConversationCommands, cmdsInput);
+
+  card.appendChild(form);
+
+  const actions = h('div', { class: 'settings-actions' });
+  actions.appendChild(btn(sObj.settingsRunDoctor, () => post({ type: 'runDoctor' })));
+  card.appendChild(actions);
+
   return card;
 }
 
@@ -1822,6 +1985,11 @@ function render() {
     window.scrollTo(0, scrollY);
     return;
   }
+  if (activeTab === 'settings') {
+    root.appendChild(settingsView());
+    window.scrollTo(0, scrollY);
+    return;
+  }
 
   if (!swarm) {
     const empty = h('div', { class: 'empty' });
@@ -1913,6 +2081,7 @@ window.addEventListener('message', (ev: MessageEvent) => {
   if (!msg || typeof msg !== 'object') return;
   if (msg.type === 'snapshot') {
     snapshot = msg.snapshot as Snapshot;
+    if (snapshot.locale) document.documentElement.lang = resolveLang(snapshot.locale);
     if (snapshot.generatedAt !== lastGeneratedAt) lastGeneratedAt = snapshot.generatedAt;
     if (selectedSwarmId && !snapshot.swarms.some((s) => s.id === selectedSwarmId)) selectedSwarmId = null;
     // Rifresca throttled (5s) dei drawer step lasciati aperti dall'utente.

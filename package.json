@@ -2,7 +2,8 @@
   "name": "antigravity-swarm-monitor",
   "displayName": "Antigravity Swarm Monitor",
   "description": "%swarmMonitor.package.description%",
-  "version": "0.1.5",
+  "version": "0.1.6",
+  "l10n": "./l10n",
   "publisher": "FabioGiannotti",
   "author": {
     "name": "Fabio Giannotti",
@@ -98,6 +99,19 @@
     "configuration": {
       "title": "Swarm Monitor",
       "properties": {
+        "swarmMonitor.language": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "it",
+            "en",
+            "es",
+            "fr",
+            "de"
+          ],
+          "default": "auto",
+          "description": "%swarmMonitor.config.language%"
+        },
         "swarmMonitor.pollInterval": {
           "type": "number",
           "default": 3000,

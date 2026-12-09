@@ -41,6 +41,33 @@ const D: Record<Lang, {
     sqliteOk: (b) => b === 'node:sqlite' ? 'disponibile (node:sqlite)' : `disponibile (fallback: ${b})`,
     sqliteKo: 'INDISPONIBILE (mancano node:sqlite, sqlite3 CLI e python sqlite3) — "apri conversazione" e token sidecar degradati',
   },
+  es: {
+    env: 'Entorno', home: 'Home de Antigravity', hubs: 'Hubs del daemon', ls: 'Language server',
+    store: 'Swarm store (en disco)', watcher: 'File watchers', ok: 'OK', ko: 'FALLO', none: 'ninguno encontrado',
+    alive: 'activo', dead: 'inactivo', pingOk: 'accesible (GetStatus)',
+    pingKo: (e) => `no accesible: ${e}`, tokens: (n) => `${n} token(s) candidato(s)`,
+    lastErrors: (n) => `últimos ${n} errores LS`, noErrors: 'sin errores LS registrados',
+    sqliteOk: (b) => b === 'node:sqlite' ? 'disponible (node:sqlite)' : `disponible (fallback: ${b})`,
+    sqliteKo: 'NO DISPONIBLE (faltan node:sqlite, sqlite3 CLI y python sqlite3) — "abrir conversación" y tokens sidecar degradados',
+  },
+  fr: {
+    env: 'Environnement', home: 'Home Antigravity', hubs: 'Hubs du daemon', ls: 'Language server',
+    store: 'Swarm store (sur disque)', watcher: 'File watchers', ok: 'OK', ko: 'KO', none: 'aucun trouvé',
+    alive: 'actif', dead: 'inactif', pingOk: 'joignable (GetStatus)',
+    pingKo: (e) => `injoignable : ${e}`, tokens: (n) => `${n} token(s) candidat(s)`,
+    lastErrors: (n) => `${n} dernières erreurs LS`, noErrors: 'aucune erreur LS enregistrée',
+    sqliteOk: (b) => b === 'node:sqlite' ? 'disponible (node:sqlite)' : `disponible (fallback : ${b})`,
+    sqliteKo: 'INDISPONIBLE (node:sqlite, sqlite3 CLI et python sqlite3 absents) — "ouvrir conversation" et tokens sidecar dégradés',
+  },
+  de: {
+    env: 'Umgebung', home: 'Antigravity-Home', hubs: 'Daemon-Hubs', ls: 'Language Server',
+    store: 'Swarm-Store (auf Festplatte)', watcher: 'File-Watcher', ok: 'OK', ko: 'FEHLER', none: 'keine gefunden',
+    alive: 'aktiv', dead: 'nicht aktiv', pingOk: 'erreichbar (GetStatus)',
+    pingKo: (e) => `nicht erreichbar: ${e}`, tokens: (n) => `${n} Token-Kandidat(en)`,
+    lastErrors: (n) => `letzte ${n} LS-Fehler`, noErrors: 'keine LS-Fehler aufgezeichnet',
+    sqliteOk: (b) => b === 'node:sqlite' ? 'verfügbar (node:sqlite)' : `verfügbar (Fallback: ${b})`,
+    sqliteKo: 'NICHT VERFÜGBAR (weder node:sqlite, sqlite3 CLI noch python sqlite3) — „Gespräch öffnen“ und Sidecar-Tokens eingeschränkt',
+  },
 };
 
 /** Report diagnostico completo nella Output Channel (comando "Swarm Monitor: Doctor"). */

@@ -7,6 +7,7 @@
   "swarmMonitor.command.openBoard": "Apri board dello swarm...",
   "swarmMonitor.command.doctor": "Doctor (report diagnostico)",
   "swarmMonitor.command.exportReport": "Esporta report dello swarm...",
+  "swarmMonitor.config.language": "Lingua dell'interfaccia (auto = lingua di VS Code, it = Italiano, en = English, es = Español, fr = Français, de = Deutsch).",
   "swarmMonitor.config.pollInterval": "Intervallo di aggiornamento in millisecondi (minimo 1500).",
   "swarmMonitor.config.showIdleSwarms": "Mostra anche gli swarm inattivi / conclusi.",
   "swarmMonitor.config.maxHistoryItems": "Numero massimo di eventi mostrati nel tab Cronologia.",

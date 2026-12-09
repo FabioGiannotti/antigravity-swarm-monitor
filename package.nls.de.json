@@ -1,0 +1,17 @@
+{
+  "swarmMonitor.package.description": "Dashboard für aktive Antigravity-Swarms: Agenten, Fortschritt, aktuelle Aktionen, Verlauf und Board-Nachrichten.",
+  "swarmMonitor.view.dashboard": "Dashboard",
+  "swarmMonitor.viewsWelcome.contents": "Kein Dashboard geladen. Starten Sie einen Swarm in Antigravity, damit er hier erscheint.",
+  "swarmMonitor.command.openPanel": "Dashboard öffnen (Editor)",
+  "swarmMonitor.command.refresh": "Aktualisieren",
+  "swarmMonitor.command.openBoard": "Swarm-Board öffnen...",
+  "swarmMonitor.command.doctor": "Doctor (Diagnosebericht)",
+  "swarmMonitor.command.exportReport": "Swarm-Bericht exportieren...",
+  "swarmMonitor.config.language": "Oberflächensprache (auto = Sprache von VS Code, it = Italiano, en = English, es = Español, fr = Français, de = Deutsch).",
+  "swarmMonitor.config.pollInterval": "Abfrageintervall in Millisekunden (mindestens 1500).",
+  "swarmMonitor.config.showIdleSwarms": "Auch inaktive / beendete Swarms anzeigen.",
+  "swarmMonitor.config.maxHistoryItems": "Maximale Anzahl von Ereignissen im Verlauf-Tab.",
+  "swarmMonitor.config.notifyOn": "Swarm-Statuswerte, die eine Benachrichtigung auslösen (error, stalled, done). Leeres Array = keine Benachrichtigungen.",
+  "swarmMonitor.config.geminiHome": "Optionaler Pfad zum Antigravity-Home-Verzeichnis (z. B. C:\\Users\\me\\.gemini). Leer = automatische Erkennung.",
+  "swarmMonitor.config.openConversationCommands": "Befehls-IDs (nach Priorität) zum Öffnen einer Antigravity-Konversation. Leer = automatische Erkennung."
+}

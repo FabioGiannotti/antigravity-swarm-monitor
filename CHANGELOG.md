@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.6
+
+- **5-language localization (IT, EN, ES, FR, DE)**: expanded `src/i18n.ts` (`Lang`, `resolveLang`, `langToLocale`, `CollectorStrings`, `WEBVIEW_STRINGS`) and `src/doctor.ts` to support Italian, English, Spanish, French, and German.
+- **Runtime `l10n` bundles & `package.nls.*.json`**: added `l10n/bundle.l10n.{json,it.json,es.json,fr.json,de.json}` (`"l10n": "./l10n"` in `package.json`) and completed `package.nls.{json,it.json,es.json,fr.json,de.json}` for host notifications, commands, and configuration descriptions.
+- **In-dashboard Settings tab**: added the **Settings** tab in `src/webview/main.ts` and `src/webview/styles.css` with live controls for `swarmMonitor.language` (`auto`, `it`, `en`, `es`, `fr`, `de`), `pollInterval`, `showIdleSwarms`, `maxHistoryItems`, `notifyOn`, `geminiHome`, `openConversationCommands`, and a **Run Doctor** button, backed by `updateConfig` and `runDoctor` handlers in `src/extension.ts` and `Snapshot.settings` propagation.
+- **Tests**: expanded `test/pure.test.ts` to verify `resolveLang`, `langToLocale`, and `collectorStrings` across all 5 languages.
+
 ## 0.1.5
 
 - **Timeline / Gantt tab**: added pure `src/timeline.ts` (`buildTimelineData`) and a lightweight SVG Gantt chart (`timelineView`, `buildTimelineSvg`) in the new **Timeline** tab (`src/webview/main.ts`, `src/webview/styles.css`, `src/i18n.ts`), showing parallel coordinator and worker execution spans (`startedAt`/`elapsedMs`), task spans (`createdAt`/`doneAt`), board-wait/idle segments, bottleneck highlights, and click-to-open agent details.

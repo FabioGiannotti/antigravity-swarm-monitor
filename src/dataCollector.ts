@@ -10,6 +10,7 @@ import {
   ProgressView,
   Snapshot,
   StepDetail,
+  SwarmSettings,
   SwarmAlert,
   SwarmStatus,
   SwarmView,
@@ -19,7 +20,7 @@ import {
   LsInfo,
 } from './model';
 import { HubInfo, brainDirs, listProductDirs, readHubs } from './discovery';
-import { CollectorStrings, collectorStrings, resolveLang } from './i18n';
+import { CollectorStrings, collectorStrings, langToLocale, resolveLang } from './i18n';
 import { getAllTrajectories, getTrajectorySteps, lsCall, ModelInfo, TrajectoryStep, TrajectorySummary } from './lsClient';
 import {
   BoardMessage,
@@ -38,6 +39,7 @@ export interface SnapshotOptions {
   showIdleSwarms?: boolean;
   maxHistoryItems?: number;
   locale?: string;
+  settings?: SwarmSettings;
 }
 
 /** Estrae un titolo leggibile da un brief (Obiettivo / titolo markdown / prima frase). */
@@ -804,6 +806,7 @@ export class SwarmCollector {
       history,
       models: modelOptions,
       warnings: [...this.warnings],
+      settings: options.settings,
     };
   }
 
@@ -864,7 +867,7 @@ export class SwarmCollector {
     };
     const activity: ActivityEvent[] = [];
     const swarmStartedMs = parseDate(dir.swarmJson?.created_at || summaries[dir.conversationId]?.createdTime);
-    const swarmStartedText = swarmStartedMs ? new Date(swarmStartedMs).toLocaleString(lang === 'it' ? 'it-IT' : 'en-US') : s.unknownStart;
+    const swarmStartedText = swarmStartedMs ? new Date(swarmStartedMs).toLocaleString(langToLocale(lang)) : s.unknownStart;
 
     const hubHub = this.hub;
     const convEntries = [...byConv.entries()];

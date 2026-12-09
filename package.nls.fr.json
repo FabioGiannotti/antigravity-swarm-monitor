@@ -1,0 +1,17 @@
+{
+  "swarmMonitor.package.description": "Tableau de bord pour les swarms actifs d'Antigravity : agents, progression, activité, historique et messages de la board.",
+  "swarmMonitor.view.dashboard": "Tableau de bord",
+  "swarmMonitor.viewsWelcome.contents": "Aucun tableau de bord chargé. Démarrez un swarm dans Antigravity et il apparaîtra ici.",
+  "swarmMonitor.command.openPanel": "Ouvrir le tableau de bord (éditeur)",
+  "swarmMonitor.command.refresh": "Actualiser",
+  "swarmMonitor.command.openBoard": "Ouvrir la board du swarm...",
+  "swarmMonitor.command.doctor": "Doctor (rapport de diagnostic)",
+  "swarmMonitor.command.exportReport": "Exporter le rapport du swarm...",
+  "swarmMonitor.config.language": "Langue de l'interface (auto = langue de VS Code, it = Italiano, en = English, es = Español, fr = Français, de = Deutsch).",
+  "swarmMonitor.config.pollInterval": "Intervalle d'actualisation en millisecondes (minimum 1500).",
+  "swarmMonitor.config.showIdleSwarms": "Afficher également les swarms inactifs / terminés.",
+  "swarmMonitor.config.maxHistoryItems": "Nombre maximal d'événements affichés dans l'onglet Historique.",
+  "swarmMonitor.config.notifyOn": "États de swarm déclenchant une notification (error, stalled, done). Tableau vide = aucune notification.",
+  "swarmMonitor.config.geminiHome": "Chemin optionnel vers le répertoire Antigravity (par exemple C:\\Users\\me\\.gemini). Vide = détection automatique.",
+  "swarmMonitor.config.openConversationCommands": "Identifiants de commande (par ordre de priorité) pour ouvrir une conversation Antigravity. Vide = détection automatique."
+}
